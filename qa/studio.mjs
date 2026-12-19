@@ -1,0 +1,76 @@
+import {chromium} from 'playwright-core'
+import {pathToFileURL} from 'node:url'
+import assert from 'node:assert/strict'
+import {cars} from '../src/data.js'
+import {appearance} from '../src/appearance.js'
+
+const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
+try{
+  const p=await browser.newPage({viewport:{width:1366,height:768}})
+  p.setDefaultTimeout(16000)
+  const errors=[]
+  p.on('pageerror',e=>{errors.push(e);console.log(String(e))})
+  p.on('console',m=>{if(m.type()==='error'){errors.push(m.text());console.log(m.text())}})
+  const click=async(...actions)=>{for(const a of actions)await p.locator('[data-act="'+a+'"]:visible').first().click()}
+  const shot=async n=>{await p.waitForTimeout(300);await p.screenshot({path:'qa/'+n+'.png'})}
+  const saved=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('browse-drift-1')))
+  await p.goto(pathToFileURL('Browse Drift.html').href)
+  await p.evaluate(()=>document.fonts.ready)
+  await click('sound','garage','studio','theme-0')
+  await shot('paint')
+  await click('look-finish-2','studioTab-1','look-vinyl-4','look-accent-#42dfed')
+  await p.locator('#raceNumber').fill('077')
+  await click('look-banner-2')
+  await shot('custom')
+  await click('studioTab-2','look-kit-3','look-wing-3','look-exhaust-1','lookView-2')
+  await shot('bodykit')
+  await click('studioTab-3')
+  for(let i=1;i<=5;i++)await click('look-rim-'+i)
+  await click('look-caliper-#ffdc2f','look-lettering-1')
+  await shot('rims')
+  await click('axleView-2','look-rim-4','look-caliper-#e6253f','look-wheelColor-#c69855')
+  await shot('rear-rim')
+  await click('axleView-1')
+  assert.equal(await p.locator('[data-act="look-rim-5"]').getAttribute('aria-pressed'),'true')
+  await click('studioTab-4','look-lamps-3','look-glow-2')
+  await shot('glow')
+  await click('cfgpanel')
+  await p.locator('#configName').fill('Токио 077')
+  await p.locator('#configName').press('Enter')
+  await p.locator('.config-entry').first().waitFor()
+  const item=(await saved()).configs[0][0]
+  assert.equal(item.style.number,'077')
+  assert.equal(item.style.rim,5)
+  assert.equal(item.style.lettering,1)
+  assert.equal(item.style.rearRim,4)
+  assert.equal(item.style.caliper,'#ffdc2f')
+  assert.equal(item.style.rearColor,'#c69855')
+  assert.equal(item.style.rearCaliper,'#e6253f')
+  assert.equal(item.style.accent,'#42dfed')
+  await click('studio','factoryLook','cfgpanel','cfgload-0','apply')
+  await p.reload()
+  await p.locator('h1').waitFor()
+  assert.deepEqual((await saved()).styles[0],item.style)
+  await shot('custom-menu')
+  await click('garage','studio','theme-1','gnext','theme-2','cancel')
+  assert.deepEqual((await saved()).styles[0],item.style)
+  assert.deepEqual((await saved()).styles[1],appearance(cars[1]))
+  await click('tracks','weather-1')
+  await shot('weather')
+  for(const [id,file] of [[4,'night-rain'],[0,'wet']]){
+    if(id===0)await click('tracks')
+    await click('track-'+id,'start')
+    await p.keyboard.down('w')
+    await p.waitForFunction(()=>+document.querySelector('#speed').innerText>27)
+    await p.keyboard.up('w')
+    assert.match(await p.locator('#best').innerText(),/ДОЖДЬ/)
+    await shot(file)
+    await p.keyboard.press('r')
+    await p.keyboard.press('Escape')
+    await click('exit')
+  }
+  await click('tracks','weather-0','track-0')
+  assert.equal((await saved()).wet,false)
+  assert.deepEqual(errors,[])
+  console.log('Garage styling, numbered vinyl, wheels, configs, cancel, reload and rain passed')
+}finally{await browser.close()}

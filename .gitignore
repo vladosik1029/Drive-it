@@ -1,0 +1,23 @@
+node_modules/
+dist/
+qa/*.png
+qa/*.webm
+qa/*.mp3
+qa/baseline.json
+qa/performance.json
+*.log
+.audio-work/
+backups/
+NIGHT_PROGRESS.md
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.local
+.codex/

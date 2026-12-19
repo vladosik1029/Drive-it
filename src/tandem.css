@@ -1,0 +1,17 @@
+#overlay pre{padding:14px 18px;font-size:16px;background:#101118;color:#ffae89;border-radius:6px;user-select:text}
+#overlay a.wide{text-decoration:none;margin-top:24px}
+.roomHelp{text-align:center;margin:10px auto 24px}
+.roomJoin{display:grid;grid-template-columns:1fr 110px;gap:12px}
+.roomJoin label{grid-column:span 2;font-size:14px}
+.roomJoin input{width:100%;min-width:0;background:#101016;border:1px solid #ffffff3d;border-radius:7px;letter-spacing:5px;text-transform:uppercase;font:22px var(--title);padding:10px 20px}
+.roomJoin button{margin:0;justify-content:center;background:#42424c}
+#roomError{min-height:46px;color:#ffb19b}
+#pair{top:5%;right:calc(4% + 66px);text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+#pair small{justify-content:flex-end;color:#f5f5ff;margin-bottom:3px}
+#roomCode{font:18px var(--title);color:#64f5e5;user-select:text}
+#peerStatus{color:#fff}
+@media(min-aspect-ratio:11/10){
+  .primary{top:49%}
+  nav button:not(.hot){height:clamp(36px,6.1vh,73px)}
+  h1{margin-bottom:4vh}
+}
