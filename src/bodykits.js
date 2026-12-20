@@ -42,8 +42,8 @@ export function bodyKits({panel,nose,rear,wing,L,spec,id,paint,black,trim,chrome
       wing.rod(black,[s*.51,roof-.045,end-.113],[s*.55,y,z],rally?.032:.024)
       wing.box(cup?black:paint,s*(cup?.741:.653),y-.012,z,.028,cup?.125:.075,.297,.008)
     }
-    wing.box(black,0,y,z,cup?1.50:1.32,cup?.039:.06,.26,.017).rotation.x=cup?-.105:-.18
-    wing.box(accent,0,y+.016,z+.12,cup?1.45:1.29,.018,.024,.005)
+    wing.blade(black,0,y,z,cup?1.50:1.32,cup?.039:.06,.26,.017).rotation.x=cup?-.105:-.18
+    wing.blade(accent,0,y+.016,z+.12,cup?1.45:1.29,.018,.024,.005)
   }
   if(kit){
     // Front splitter, corner canards and duct framing.
@@ -76,7 +76,7 @@ export function bodyKits({panel,nose,rear,wing,L,spec,id,paint,black,trim,chrome
     const z=roofMount?end+.22:L-(id===5?.29:.10)
     const deckY=Math.min(y-.023,roofMount?roof-.075:id===5?1.33:id===11?.72:.863)
     const chord=level===1?.13:level===2?.29:.34
-    const blade=(x0,x1,yy,zz,depth,thick,material)=>wing.box(material,(x0+x1)/2,yy,zz,x1-x0,thick,depth,.018)
+    const blade=(x0,x1,yy,zz,depth,thick,material)=>wing.blade(material,(x0+x1)/2,yy,zz,x1-x0,thick,depth,.018)
     if(level===1){
       for(const s of [-1,1])wing.box(black,s*.51,(deckY+y)/2,z-.04,.135,y-deckY+.03,.17,.01)
       blade(-span/2,span/2,y,z,.11,.025,black);blade(-span/2,span/2,y+.012,z-.008,.105,.009,accent)}

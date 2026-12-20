@@ -1,5 +1,6 @@
 import credits from './credits.html?raw'
 import {cars} from './data.js'
+import {roadSound} from './road-sound.js'
 
 const urls=import.meta.glob('./sounds/*.{ogg,wav}',{eager:true,query:'?url',import:'default'})
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v))
@@ -86,11 +87,27 @@ export class Sound{
     const samples=noise.getChannelData(0)
     for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
     this.noise=noise
-    for(const [name,type,freq,q] of [['road','lowpass',420,0.3],['wind','lowpass',1050,0.25],['air','bandpass',3800,1.3]]){
+    // Impulses with short decaying tails give gravel a granular rattle.
+    const gravel=ctx.createBuffer(1,noise.length,ctx.sampleRate)
+    const grains=gravel.getChannelData(0)
+    const decay=Math.exp(-1/(ctx.sampleRate*.0024))
+    for(let i=0,amp=0;i<grains.length;i++){
+      amp=Math.random()<310/ctx.sampleRate?Math.random():amp*decay
+      grains[i]=samples[i]*amp
+    }
+    for(const [name,type,freq,q,pan] of [
+      ['road','lowpass',420,.3],['wind','lowpass',1050,.25],['air','bandpass',3800,1.3],
+      ['grit','bandpass',1300,.52],['rain','bandpass',5600,.78],
+      ['sprayL','bandpass',2800,.45,-.66],['sprayR','bandpass',2800,.45,.66]
+    ]){
       const f=ctx.createBiquadFilter()
       f.type=type;f.frequency.value=freq;f.Q.value=q
-      f.connect(name==='air'?this.bus.engine:this.bus.road)
-      this.loop(name,noise,1,f)
+      if(pan){
+        const stereo=ctx.createStereoPanner()
+        stereo.pan.value=pan
+        f.connect(stereo).connect(this.bus.road)
+      }else f.connect(name==='air'?this.bus.engine:this.bus.road)
+      this.loop(name,name==='grit'?gravel:noise,1,f)
     }
     this.ready=Promise.all(Object.entries(urls).map(async ([path,url])=>{
       const name=path.split('/').pop().split('.')[0]
@@ -207,7 +224,7 @@ export class Sound{
     const f=rpm/60
     const boost=cfg.turbo?load*position:0
     const cut=rpm>=cars[id].redline-40&&load>0.85?0.76+0.24*Math.sin(t*84):1
-    const amp=(0.51+0.32*load+0.21*position)*(hood?1.08:1)*cut
+    const amp=rpm>0?(0.51+0.32*load+0.21*position)*(hood?1.08:1)*cut:0
     this.filter.frequency.setTargetAtTime((1100+(0.36*position+0.64*load)*cfg.cutoff)*(hood?0.84:1),t,0.05)
     this.recording(cfg,rpm,load,amp*1.11)
     this.bands(engineBands,position,f*cfg.low,amp*cfg.body*0.54)
@@ -221,7 +238,7 @@ export class Sound{
     this.boost=Math.max(boost,(this.boost||0)*Math.exp(-Math.max(0,t-(this.prevTime??t))*5))
     if(drop>0.03&&this.boost>0.44&&(this.blowUntil||0)<t)this.blowUntil=t+0.26
     const relief=cfg.turbo?clamp(((this.blowUntil||0)-t)/0.26):0
-    this.level('air',boost*0.072+relief*0.22,0.62+position*0.71,0.025)
+    this.level('air',rpm>0?boost*0.072+relief*0.22:0,0.62+position*0.71,0.025)
     this.previousThrottle=load
     this.prevTime=t
   }
@@ -239,11 +256,13 @@ export class Sound{
     if(!this.ctx)return
     if(!on){if(this.live||this.motorId!=null)this.silence();this.live=false;return}
     const t=this.ctx.currentTime
+    hand=Number(hand)>.05
     if(this.current!==car){
       const restart=this.current&&this.live
       this.current=car
       this.gear=car.gear
       this.hand=false
+      this.stalled=false
       this.pieces=0
       this.previousBounce=new Map()
       this.nextHit=this.nextKerb=0
@@ -259,14 +278,19 @@ export class Sound{
     }
     this.live=true
     const speed=clamp(car.speed/48)
-    this.motor(id,car.rpm,car.shiftTime?0:car.throttle,view===2||view===3)
-    const rear=Math.max(car.wheels[2].slip,car.wheels[3].slip)
+    if(this.stalled&&!car.engine.stalled)this.shot('starter'+voices[id].starter,'engine',.55,voices[id].startRate)
+    this.stalled=car.engine.stalled
+    this.motor(id,this.stalled?0:car.rpm,this.stalled||car.shiftTime?0:car.throttle,view===2||view===3)
     const front=Math.max(car.wheels[0].slip,car.wheels[1].slip)
-    const slip=clamp((Math.max(rear,front)-0.115)*2.65)
+    const mix=roadSound(car),slip=mix.skid
     const slide=clamp(Math.abs(car.angle)/50)
     this.level('skid1',slip*(0.27+0.37*slide),0.79+0.34*speed+0.08*slide)
     this.level('skid2',slip*(0.13+0.25*clamp(front)+0.23*Number(hand)),1.02+0.15*speed+0.05*Math.sin(t*5))
-    this.level('road',0.29*speed**0.72,0.54+speed*0.87)
+    this.level('road',mix.rolling,0.54+speed*0.87)
+    this.level('grit',mix.grit,.48+1.5*speed)
+    this.level('rain',mix.rain,1)
+    this.level('sprayL',mix.left,.7+speed,.02)
+    this.level('sprayR',mix.right,.7+speed,.02)
     this.level('wind',0.39*speed**1.7,0.7+speed*0.33)
     if(car.gear!==this.gear){
       this.shot(this.pick('gear',12),'effects',0.66,(car.gear>this.gear?1.18:0.99)*vary(),0,-0.17)

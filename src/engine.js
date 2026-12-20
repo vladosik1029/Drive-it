@@ -82,6 +82,8 @@ export class Engine{
     this.radiatorDamage=0
     this.mechanicalDamage=0
     this.clutchHeat=0
+    this.stalled=false
+    this.overrev=0
   }
   step(dt,rpm,throttle,speed,level=0){
     if(!Number.isFinite(dt)||dt<=0)return 0
@@ -89,7 +91,8 @@ export class Engine{
     while(remaining>1e-9){
       const h=Math.min(remaining,1/480)
       remaining-=h
-      const r=clamp(rpm,0,this.spec.redline+500),gas=clamp(throttle,0,1),v=Math.max(0,speed)
+      const r=clamp(rpm,0,this.spec.redline+500),gas=this.stalled?0:clamp(throttle,0,1),v=Math.max(0,speed)
+      this.overrev=Math.max(0,this.overrev-h)
       const targetBoost=this.curve.turbo?boostAt(r)*gas*clamp(0.35+gas*0.68,0,1):0
       const lag=targetBoost>this.boost?(this.curve.spool??0.76):2.25
       this.boost+=(targetBoost-this.boost)*(1-Math.exp(-h*lag))
@@ -110,6 +113,14 @@ export class Engine{
       this.mechanicalDamage=clamp(this.mechanicalDamage+h*Math.max(0,this.temp-132)*load/36000,0,1)
     }
     return torque
+  }
+  // The rev limiter can cut fuel, but cannot stop a connected axle
+  // spinning the motor beyond its safe speed after a downshift.
+  backdrive(dt,rpm){
+    const excess=rpm/this.spec.redline-1.05
+    if(excess<=0)return
+    this.overrev=2
+    this.mechanicalDamage=Math.min(1,this.mechanicalDamage+dt*(.12+9*excess**2))
   }
   slip(dt,clutchTorqueNm,deltaRadSec){
     if(!Number.isFinite(dt)||dt<=0)return

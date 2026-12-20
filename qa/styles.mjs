@@ -51,6 +51,13 @@ try{
           ctx.fillText(i>=3?'СВОЯ СБОРКА':theme.name.toUpperCase(),x+449,y+348);ctx.textAlign='left'
         }
         const model=world.model,car=new Car({...spec,style},tracks[0])
+        const bladeVertices=()=>model.body.getObjectByName('wing').children.flatMap(o=>Array.from(o.geometry.attributes.position.array))
+        const original=bladeVertices()
+        model.setWingAngle(15)
+        const raised=bladeVertices()
+        if(!raised.every(Number.isFinite)||!raised.some((v,i)=>Math.abs(v-original[i])>.008))throw Error('Wing angle on '+spec.name)
+        model.setWingAngle(0)
+        if(bladeVertices().some((v,i)=>Math.abs(v-original[i])>1e-6))throw Error('Wing reset on '+spec.name)
         const keys=['front bumper','rear bumper','skirt--1','wing']
         car.debris=keys.map(key=>{const part=car.parts.find(p=>p.key===key);return {part,pos:part.center.clone(),q:model.root.quaternion.clone()}})
         model.syncParts(car)

@@ -92,6 +92,13 @@ test('local tandem server room lifecycle and validation',async t=>{
     assert.deepEqual(await frameAtB,packet)
     b.send(JSON.stringify(pose()))
     assert.deepEqual(await frameAtA,pose())
+    const flipped=[...pose(),-3.1,.48,.02,12,(1<<4)|(1<<14)]
+    const atPeer=receive(b,Array.isArray)
+    a.send(JSON.stringify(flipped))
+    assert.deepEqual(await atPeer,flipped)
+    const repaired=receive(b,Array.isArray)
+    a.send(JSON.stringify([...pose(),12,0]))
+    assert.deepEqual(await repaired,[...pose(),12,0])
 
     const third=await connect(),full=closed(third,'full')
     third.send(JSON.stringify({type:'join',car:0,code:aw.code}))

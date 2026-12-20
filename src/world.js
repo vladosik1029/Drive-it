@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {mat,flat,kit,batch,texture,dispose,geometry} from './mesh.js'
 import {buildModel} from './model.js'
+import {missingParts} from './frames.js'
 import {clamp} from './physics.js'
 import {configure} from './tuning.js'
 import {cars} from './data.js'
@@ -500,6 +501,17 @@ export function landscape(group,track){
   }
   batch(group)
 }
+// Rotate the complete car about its centre of gravity. Loose parts have
+// their own world transforms and the contact shadow stays on the road.
+function overturn(root,body,grade,roll,height,cg,offset){
+  root.position.y+=height+cg
+  root.rotation.x=grade
+  root.rotation.z=roll
+  root.translateY(-cg)
+  body.rotation.z=0
+  body.rotation.x-=grade
+  body.position.set(0,offset,0)
+}
 export class World{
   constructor(canvas,quality='standard'){
     this.renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'})
@@ -598,13 +610,20 @@ export class World{
       grade=Math.atan2(frontHeight-rearHeight,spec.base)
     }
     root.position.set(p[0],elevation,p[1])
-    root.rotation.y=-p[2]
+    root.rotation.set(0,-p[2],0,'YXZ')
     shadow.position.copy(root.position)
     shadow.rotation.copy(root.rotation)
     shadow.rotation.x=grade
     body.rotation.z=p[3]
     body.rotation.x=grade+p[4]
     body.position.set(p[3]*0.27,p[5],-p[4]*0.22)
+    if(p.length===31)overturn(root,body,grade,p[26],p[5]-p[28],p[27],p[28])
+    this.partner.setWingAngle(p.length>=28?p.at(-2):0)
+    const mask=p.length>=28?p.at(-1):0
+    if(this.partner.mask!==mask){
+      this.partner.showDamage(missingParts(mask))
+      this.partner.mask=mask
+    }
     this.partner.rearLights(p[6],this.track?.id===4||!!this.rain)
     for(let i=0;i<4;i++){
       const {steer,strut,wheel}=wheels[i],j=i*4+10
@@ -649,6 +668,7 @@ export class World{
   }
   pose(id,data,garage=false){
     const {setup}=configure(cars[id],data)
+    this.model.setWingAngle(setup.wingAngle)
     const {body,wheels}=this.model
     body.position.y=setup.offset
     body.rotation.x=setup.rake
@@ -690,10 +710,14 @@ export class World{
         const {matrix}=this.model.body
         if(s.body.cockpitEye){
           const [x,y,z]=s.body.cockpitEye
-          cam.position.set(x+.29,y+.15,z+.14).applyMatrix4(matrix)
-        }else cam.position.set(.24,1.23,.46).applyMatrix4(matrix)
-        cam.lookAt(this.tmp.position.set(.055,.81,-.22).applyMatrix4(matrix))
-        cam.fov=Math.max(59,2*T.MathUtils.radToDeg(Math.atan(1.05/aspect)))
+          // Frame the wheel and display from between the seats, below the canopy.
+          cam.position.set(x+.32,y+.026,z+.185).applyMatrix4(matrix)
+          cam.lookAt(this.tmp.position.set(-.105,.785,-.4).applyMatrix4(matrix))
+        }else{
+          cam.position.set(.24,1.23,.46).applyMatrix4(matrix)
+          cam.lookAt(this.tmp.position.set(.055,.81,-.22).applyMatrix4(matrix))
+        }
+        cam.fov=Math.max(59,2*T.MathUtils.radToDeg(Math.atan((s.body.cockpitEye?1.39:1.05)/aspect)))
         this.model.instruments(0,950,0,{gear:0,angle:0,engine:{temp:88}})
       }
       if(detail===3){
@@ -760,6 +784,7 @@ export class World{
       this.dayCycle=null
     }
     this.model.restore()
+    this.model.setWingAngle(car.spec.setup.wingAngle)
     if(this.dented)this.model.deform(car.shell)
     this.dented=false
     this.smoke.clear()
@@ -838,6 +863,7 @@ export class World{
     this.renderer.render(this.scene,cam)
   }
   draw(car,dt,view){
+    if(car.tumble)view=0
     this.dayCycle?.update(dt)
     const darkness=this.dayCycle?.dark??0
     const elevation=car.elevation??0,grade=car.gradePitch??0
@@ -849,7 +875,7 @@ export class World{
     for(const rotor of this.course.userData.rotors??[])rotor.rotation.z+=dt*.63
     const beam=this.track.id===4||car.spec.wet?1:T.MathUtils.smoothstep(darkness,.28,.7)
     this.beam.visible=false
-    if(beam>0){
+    if(beam>0&&!car.tumble){
       this.beam.color.set(headlightColors[this.model.style.lamps])
       const count=2-car.debris.filter(p=>p.part.key.startsWith('light-')).length
       this.beam.visible=count>0
@@ -868,6 +894,10 @@ export class World{
     const pitch=grade+car.pitch+rake
     body.rotation.x=pitch
     body.position.set(car.roll*0.27,car.heave+offset,-car.pitch*0.22)
+    this.contact.position.copy(root.position)
+    this.contact.rotation.copy(root.rotation)
+    this.contact.rotation.x=grade
+    if(car.tumble)overturn(root,body,grade,car.roll,car.heave,car.spec.setup.cg,offset)
     for(const [i,w] of car.wheels.entries()){
       wheels[i].steer.rotation.y=-w.steer
       wheels[i].steer.rotation.z=w.camber
@@ -886,9 +916,6 @@ export class World{
       this.model.deform(car.shell)
       this.dented=true
     }
-    this.contact.position.copy(root.position)
-    this.contact.rotation.copy(root.rotation)
-    this.contact.rotation.x=grade
     if(dt)this.effects(car,dt)
     this.smoke.update(dt)
     const target=car.yaw+clamp(car.angle,-70,70)*0.009

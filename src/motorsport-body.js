@@ -171,8 +171,8 @@ export function motorsportFascias({id,L,panel,nose,rear,wing,zf,zr,spec,style,pa
   }
   if(!style.wing){
     const z=volna?bodies[id].end+.057:L-.154
-    wing.box(volna?paint:black,0,wingHeight,z,span,volna?.068:.041,gt?.304:.233,.018).rotation.x=-.11
-    wing.box(accent,0,wingHeight+.018,z+.096,span-.076,.012,.024,.004)
+    wing.blade(volna?paint:black,0,wingHeight,z,span,volna?.068:.041,gt?.304:.233,.018).rotation.x=-.11
+    wing.blade(accent,0,wingHeight+.018,z+.096,span-.076,.012,.024,.004)
   }
   if(prototype){
     const cover=panel('boot')

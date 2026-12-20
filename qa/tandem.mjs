@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {server} from '../tandem.mjs'
 
 const host=await server()
+const duel=process.argv.includes('--duel')
 const errors=[]
 let browser
 try{
@@ -23,6 +24,7 @@ try{
   await a.click('fleet');await a.click('vehicle-4')
   for(const act of ['garage','studio','theme-0','apply','tracks','weather-1','track-4'])await a.click(act)
   await a.click('tandem')
+  if(duel)await a.p.check('#duelChoice')
   await a.p.screenshot({path:'qa/lobby.png'})
   await a.click('host')
   const code=await a.p.locator('#roomCode').innerText()
@@ -39,6 +41,12 @@ try{
     for(const pilot of [a,b])await pilot.p.waitForFunction(()=>document.querySelector('#peerPin')?.getAttribute('visibility')==='visible')
   }
   await join()
+  const room=host.rooms.get(code)
+  if(duel){
+    await a.p.getByText(/Лидер 1\/2/).waitFor()
+    await b.p.getByText(/Погоня 1\/2/).waitFor()
+    assert.equal(await b.p.locator('#duelScore').innerText(),await a.p.locator('#duelScore').innerText())
+  }else assert.equal(await a.p.locator('#duel').count(),0)
   assert.equal(await b.p.locator('#roomCode').innerText(),code)
   for(const pilot of [a,b])assert.match(await pilot.p.locator('#best').innerText(),/ДОЖДЬ/)
   assert.equal(await b.p.locator('.total small').first().textContent(),'Неон Сити')
@@ -52,7 +60,6 @@ try{
   await a.p.keyboard.up('w')
   await b.p.keyboard.up('w')
   await a.p.screenshot({path:'qa/tandem-drive.png'})
-  const room=host.rooms.get(code)
   assert.equal(room.wet,true)
   assert.equal(room.seats[0].style.paint,'#793cbd')
   assert.equal(room.seats[1].style.kit,1)
@@ -62,6 +69,20 @@ try{
   await a.p.waitForFunction(()=>document.querySelector('#peerStatus').textContent.includes('Boreal'))
   assert.notEqual(room.seats[1].token,old)
   assert.equal(room.seats[1].style.kit,1)
+  if(duel){
+    // Shorten the remaining heat on this local test server.
+    Object.assign(room.duel,{phase:'run',left:.2,points:[27,11],pair:8})
+    await a.p.getByText(/Погоня 2\/2/).waitFor()
+    await b.p.getByText(/Лидер 2\/2/).waitFor()
+    Object.assign(room.duel,{phase:'run',left:.2})
+    await a.p.getByText('Победа').waitFor()
+    await b.p.getByText('Поражение').waitFor()
+    await a.click('rematch')
+    await b.p.getByText('Принять реванш').waitFor()
+    await b.click('rematch')
+    await a.p.getByText(/Лидер 1\/2/).waitFor()
+    assert.match(await a.p.locator('#duelScore').innerText(),/Пара 0/)
+  }
   await b.p.keyboard.press('Escape')
   await a.p.waitForFunction(()=>document.querySelector('#peerStatus').textContent.includes('пауза'))
   await b.click('exit')

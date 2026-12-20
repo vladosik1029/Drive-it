@@ -26,6 +26,10 @@
 .bench input:disabled{opacity:.5;cursor:default}
 .group-tabs button.selected{border-color:var(--hot);color:white}
 .group-tabs button:hover{color:white}
+@media(max-width:1190px){
+ .group-tabs{display:grid;grid-template-columns:repeat(3,1fr)}
+ .group-tabs button{font-size:12px;padding:6px 0}
+}
 .fields{flex:1;overflow:auto;scrollbar-width:thin;padding-right:4px}
 .bench fieldset{border:0;margin:clamp(14px,2.25vh,32px) 0 0;padding:0}
 .bench legend{font:400 clamp(15px,1.1vw,20px) var(--title);padding:0}
@@ -34,6 +38,16 @@
 .pairs label{display:grid;grid-template-columns:1fr auto;align-items:center;flex:1;font-size:12px;color:#c0c0cc}
 .pairs output{font:400 16px var(--title);color:white}
 .pairs .changed{color:#ff7358}
+.rubber-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:9px 0}
+.rubber-grid label{position:relative;cursor:pointer}
+.rubber-grid input{position:absolute;opacity:0}
+.rubber-grid span{display:block;text-align:center;padding:8px 0;border-radius:6px;border:1px solid #ffffff25;background:#ffffff06;font-size:13px}
+.rubber-grid label:hover span{background:#ffffff15}
+.rubber-grid input:checked+span{background:#ff432222;color:#ff896d;border-color:#ff543691}
+.rubber-grid input:focus-visible+span{outline:2px solid white}
+.rubber-info,.aero-report{color:#bfc0ca;font-size:12px;line-height:1.55}
+.aero-report{display:flex;flex-wrap:wrap;justify-content:space-between;margin-top:8px;gap:4px}
+.aero-report output{color:#ff927a}
 .pairs input,.mixer input{grid-column:span 2;width:100%;height:20px;margin:2px 0 0;cursor:pointer;accent-color:var(--hot)}
 .pairs input{appearance:none;background:linear-gradient(90deg,transparent 0 var(--base),white var(--base) calc(var(--base) + 2px),transparent calc(var(--base) + 2px)) center / 100% 10px no-repeat,linear-gradient(90deg,var(--hot) var(--pos),#464651 var(--pos)) center / 100% 4px no-repeat}
 .pairs input::-webkit-slider-thumb{appearance:none;background:white;width:14px;height:14px;border:2px solid #f54b2b;border-radius:50%;box-shadow:0 1px 5px #0006}
@@ -83,6 +97,8 @@
 .diff-sketch span:after{right:-15px}
 .diff-sketch i{display:block;width:48px;height:48px;transform:rotate(45deg);border:4px double #b9b9be;background:#292931;margin:-29px auto 42px;border-radius:14px}
 .diff-sketch strong{justify-content:center;font-size:17px}
+.fields:has([data-group=frontTorque]) .diff-sketch{margin:8px auto;padding-bottom:0}
+.fields:has([data-group=frontTorque]) .diff-sketch i{margin-bottom:20px}
 @media(max-height:780px){
  .bench{padding-block:17px}
  .bench fieldset{margin-top:11px}

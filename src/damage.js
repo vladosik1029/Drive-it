@@ -33,6 +33,37 @@ export function mounts(spec){
   return parts
 }
 
+// Remove mass once, when a mount fails. Resolve body mass by the lever
+// arms about the two axles. Wheels belong wholly to their own corner.
+function detach(car,fragment){
+  const {part}=fragment,{mass,key}=part
+  const {setup,base,front}=car.spec
+  car.debris.push(fragment)
+  car.mass-=mass
+  if(part.wheel!==undefined){
+    const w=car.wheels[part.wheel]
+    w.unsprung-=mass
+    w.staticLoad-=mass*9.81
+    return
+  }
+  car.sprungMass-=mass
+  const frontShare=front-part.center.z/base
+  for(const w of car.wheels)w.staticLoad-=mass*9.81*.5*(w.axle?1-frontShare:frontShare)
+  // Losses are modelled at the affected axle. Track cars retain their
+  // underfloor load even after losing both the splitter and the wing.
+  if(key==='wing'){
+    const lost=.4*setup.downforce+(setup.wingForce??0)
+    car.downforce-=lost
+    car.aeroPitch-=lost*base*front
+    car.dragCoefficient-=.09*setup.downforce+(setup.wingDrag??0)
+  }else if(key==='front bumper'){
+    const lost=.25*setup.downforce
+    car.downforce-=lost
+    car.aeroPitch+=lost*base*(1-front)
+    car.dragCoefficient+=.075
+  }else if(key==='rear bumper'||key==='boot'||key==='bonnet')car.dragCoefficient+=.035
+}
+
 // Contact coordinates are forward/right. Dissipated energy includes the
 // effective mass at the point of impact, not the car's tangential speed.
 export function damageAt(car,x,y,nu,nv,speed,energy){
@@ -40,7 +71,7 @@ export function damageAt(car,x,y,nu,nv,speed,energy){
   const dose=energy*(1-1.6/speed)**2
   const engineEnd=car.spec.body?.rearEngine?-1:1
   if(x*engineEnd>car.spec.length/2-0.23&&nu*engineEnd<0){
-    car.engine.impact(Math.abs(nu)*Math.sqrt(2*energy/car.spec.mass))
+    car.engine.impact(Math.abs(nu)*Math.sqrt(2*energy/car.mass))
   }
   for(const part of car.parts){
     if(part.wear>=1)continue
@@ -50,7 +81,7 @@ export function damageAt(car,x,y,nu,nv,speed,energy){
     const local=Math.exp(-(dx*dx+dz*dz)/(part.reach**2))
     part.wear=Math.min(1,part.wear+local*dose/part.joules)
     if(part.wear===1){
-      car.debris.push(new Fragment(car,part,nu,nv,speed))
+      detach(car,new Fragment(car,part,nu,nv,speed))
     }
   }
   for(const [index,w] of car.wheels.entries()){
@@ -114,7 +145,7 @@ function releaseWheel(car,index,nu,nv,speed){
     fragment.corners.push(new Vector3(side*0.126,0.341*Math.cos(angle),0.341*Math.sin(angle)))
   }
   fragment.invI.set(1/(0.31**2),1/0.055,1/0.055)
-  car.debris.push(fragment)
+  detach(car,fragment)
 }
 
 class Fragment{
@@ -196,7 +227,7 @@ class Fragment{
     this.rest=0
     inverse.copy(this.q).invert()
     const rot=this.angular(offset,normal)
-    const ratio=this.part.mass/car.spec.mass,inertia=(car.spec.base*0.51)**2
+    const ratio=this.part.mass/car.mass,inertia=(car.spec.base*0.51)**2
     const j=1.18*closing/(1+temp.crossVectors(rot,offset).dot(normal)+ratio*(1+arm*arm/inertia))
     this.vel.addScaledVector(normal,j)
     this.spin.addScaledVector(rot,j)
@@ -206,7 +237,7 @@ class Fragment{
   }
   step(car,dt){
     const track=car.track
-    this.vehicleContact(car)
+    if(!car.tumble)this.vehicleContact(car)
     if(this.rest>0.38)return
     this.age+=dt
     this.vel.y-=9.81*dt

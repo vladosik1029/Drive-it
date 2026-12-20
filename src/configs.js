@@ -21,11 +21,16 @@ export function configName(value,existing=[]){
 export function validTune(spec,tune){
   if(!plainObject(tune))return false
   const defaults=stock(spec)
-  if(Object.keys(defaults).some(key=>!own(tune,key)))return false
   for(const [key,, ,min,max] of fields){
+    // The first garage release saved 28 controls without tyres, aero or AWD split.
+    if(!own(tune,key)){
+      if(['frontTorque','compound','wingAngle'].includes(key))continue
+      return false
+    }
     const values=tune[key]
     if(!Array.isArray(values)||values.length!==defaults[key].length)return false
     if(values.some(value=>!Number.isFinite(value)||value<min||value>max))return false
+    if(key==='compound'&&!Number.isInteger(values[0]))return false
   }
   for(let i=0;i<6;i++){
     const [min,max]=gearLimits(tune.ratios,i)

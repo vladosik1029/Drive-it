@@ -10,6 +10,20 @@
 #pair small{justify-content:flex-end;color:#f5f5ff;margin-bottom:3px}
 #roomCode{font:18px var(--title);color:#64f5e5;user-select:text}
 #peerStatus{color:#fff}
+.duel-choice{display:flex;align-items:center;gap:12px;padding:12px 0 16px;cursor:pointer}
+.duel-choice input{width:20px;height:20px;flex-shrink:0;accent-color:#fc4d27}
+.duel-choice small{display:block;color:#ceced7;font-size:12px;line-height:1.45;margin-top:3px}
+#duel{display:grid;gap:4px;padding:8px 12px;background:#13141ddd;border-radius:8px;margin:9px 0 0 auto;width:max-content}
+#duelPhase{color:#ffdc76;font:16px var(--title)}
+#duelScore{font-size:12px;white-space:pre}
+#rematch{justify-content:center;margin-top:4px;padding:6px;border-radius:5px;background:#df4522}
+#rematch:disabled{background:#393940}
+@media(max-width:850px){
+  #pair{top:18%;right:4%;font-size:11px}
+  #duel{margin-top:5px;padding:6px}
+  #duelPhase{font-size:14px}
+  #duelScore{font-size:11px}
+}
 @media(min-aspect-ratio:11/10){
   .primary{top:49%}
   nav button:not(.hot){height:clamp(36px,6.1vh,73px)}

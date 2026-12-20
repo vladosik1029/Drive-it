@@ -7,6 +7,7 @@ import {WebSocketServer,WebSocket} from 'ws'
 import {cars,tracks} from './src/data.js'
 import {validPose} from './src/frames.js'
 import {appearance} from './src/appearance.js'
+import {Duel} from './src/duel.js'
 
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const code=()=>Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('')
@@ -43,6 +44,7 @@ export async function server({grace=30000}={}){
     function release(){
       if(room.seats[slot]!==player)return
       room.seats[slot]=null
+      if(room.duel)room.duel=new Duel()
       if(!other())rooms.delete(room.code)
       else send(other().ws,{type:'left'})
     }
@@ -52,13 +54,19 @@ export async function server({grace=30000}={}){
       let m
       try{m=JSON.parse(bytes)}catch{return reject('invalid')}
       if(player){
+        if(room.seats[slot]!==player)return
         if(m?.type==='leave'){
           release()
           ws.close()
           return
         }
+        if(room.duel&&m?.type==='rematch'){
+          room.duel.vote(slot)
+          return
+        }
         if(!validPose(m))return reject('invalid')
         player.pose=m
+        player.at=performance.now()
         send(other()?.ws,m)
         return
       }
@@ -68,6 +76,7 @@ export async function server({grace=30000}={}){
         let id=code()
         while(rooms.has(id))id=code()
         room={code:id,track:m.track,wet:m.wet===true,seats:[null,null]}
+        if(m.duel===true)room.duel=new Duel()
         rooms.set(id,room)
         slot=0
       }else if(m.type==='join'||m.type==='resume'){
@@ -88,7 +97,7 @@ export async function server({grace=30000}={}){
       const style=m.type==='resume'?room.seats[slot].style:appearance(cars[m.car],m.style)
       player={ws,car:m.car,style,token:randomBytes(18).toString('hex')}
       room.seats[slot]=player
-      send(ws,{type:'welcome',code:room.code,slot,track:room.track,wet:room.wet,token:player.token})
+      send(ws,{type:'welcome',code:room.code,slot,track:room.track,wet:room.wet,token:player.token,duel:!!room.duel})
       const peer=other()
       if(peer?.ws){
         send(ws,{type:'peer',car:peer.car,style:peer.style})
@@ -105,6 +114,16 @@ export async function server({grace=30000}={}){
       player.timeout.unref()
     })
   })
+  const scoring=setInterval(()=>{
+    const now=performance.now()
+    for(const {duel,seats} of rooms.values()){
+      if(!duel)continue
+      duel.tick(seats,now)
+      const state=duel.snapshot()
+      for(const player of seats)send(player?.ws,state)
+    }
+  },100)
+  scoring.unref()
   const heartbeat=setInterval(()=>{
     for(const ws of sockets.clients){
       if(!ws.alive)ws.terminate()
@@ -112,9 +131,10 @@ export async function server({grace=30000}={}){
     }
   },8000)
   heartbeat.unref()
-  http.on('close',()=>clearInterval(heartbeat))
+  http.on('close',()=>{clearInterval(heartbeat);clearInterval(scoring)})
   return {http,sockets,rooms,close(){
     clearInterval(heartbeat)
+    clearInterval(scoring)
     for(const ws of sockets.clients)ws.terminate()
     sockets.close()
     http.close()

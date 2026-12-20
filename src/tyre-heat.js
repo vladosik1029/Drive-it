@@ -13,7 +13,7 @@ export function initialiseTyre(w, pressure = 2.2, ambient = AMBIENT_TYRE_C) {
   w.pressure = pressure
 }
 
-export function stepTyre(w, dt, speed, dissipatedPower) {
+export function stepTyre(w, dt, speed, dissipatedPower, wearRate=1) {
   if (!(dt > 0) || !Number.isFinite(dt)) return
   const power = Math.max(0, Number.isFinite(dissipatedPower) ? dissipatedPower : 0)
   // Slip work heats the tread. Airflow and conduction cool it continuously.
@@ -25,7 +25,7 @@ export function stepTyre(w, dt, speed, dissipatedPower) {
   w.airTemp += dt*((w.temp-w.airTemp)/45-(w.airTemp-AMBIENT_TYRE_C)/90)
   // Abrasion follows slip work, with faster wear at high tread temperatures.
   const thermalWear = 1 + Math.max(0, w.temp - 90) * 0.008
-  w.wear = Math.min(1, w.wear + power * dt * thermalWear / 4.2e7)
+  w.wear = Math.min(1, w.wear + power * dt * thermalWear * wearRate / 4.2e7)
   if(w.wear>=1)w.punctured=true
   updateLeak(w,dt)
 }

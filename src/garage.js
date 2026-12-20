@@ -1,5 +1,5 @@
 import {cars} from './data.js'
-import {fields,tabs,normalize,preset,stock,gearLimits} from './tuning.js'
+import {fields,tabs,normalize,preset,stock,gearLimits,compounds,wingAero} from './tuning.js'
 import {gearChart} from './gear-chart.js'
 import {MAX_CONFIGS,configName,createConfig,sanitizeAllConfigs} from './configs.js'
 import './garage.css'
@@ -12,7 +12,7 @@ const profiles=[['stock','Завод'],['flow','Дрифт'],['grip','Сцепл
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 const format=n=>String(n).replace('.',',')
 const axleNames=['Передняя ось','Задняя ось']
-const singleNames={finalDrive:'Передаточное число',steerLimit:'В каждую сторону',steerSpeed:'От заводской',caster:'Передняя ось',bias:'На переднюю ось',handPower:'На заднюю ось'}
+const singleNames={finalDrive:'Передаточное число',steerLimit:'В каждую сторону',steerSpeed:'От заводской',caster:'Передняя ось',bias:'На переднюю ось',handPower:'На заднюю ось',frontTorque:'Передняя / задняя ось',wingAngle:'От заводского угла'}
 const details=['Кузов','Мотор','Салон','Подвеска']
 export class Garage{
   constructor(el,world,user,button,icons,persist=()=>true){
@@ -165,6 +165,11 @@ export class Garage{
   }
   field([key,label,unit,min,max,step]){
     const value=this.draft[key]
+    if(!value.length)return ''
+    if(key==='compound')return '<fieldset data-group="compound"><legend>'+label+'</legend><div class="rubber-grid">'+
+      compounds.map((c,i)=>'<label><input type="radio" name="compound" data-key="compound" data-axle="0" value="'+i+'"'+
+        (i===value[0]?' checked':'')+'><span>'+c.name+'</span></label>').join('')+
+      '</div><div class="rubber-info" aria-live="polite"></div></fieldset>'
     const drive=cars[this.index].drive??'RWD'
     const driven=drive==='AWD'?'Ведущие оси':drive==='FWD'?'Передняя ось':'Задняя ось'
     return '<fieldset data-group="'+key+'"><legend>'+label+' <span>'+unit+'</span></legend><div class="pairs">'+value.map((n,a)=>{
@@ -186,6 +191,7 @@ export class Garage{
         b('detail-'+j,label,'','','aria-pressed="'+(j===(this.world.detailView??0))+'"')).join('')+'</div>':'')+
       '<div class="group-tabs">'+tabs.map(([name],n)=>b('tab-'+n,name,this.tab===n?'selected':'')).join('')+'</div>'+
       '<div class="fields">'+tab[1].map(c=>this.field(c)).join('')+
+      (this.tab===5?'<div class="aero-report"><span>При 150 км/ч</span><output id="aeroEstimate"></output></div>':'')+
       (this.tab===3?'<div id="gearPlot"></div>':'')+
       (this.tab===2?'<div class="diff-sketch"><span></span><i></i><strong id="diffstate"></strong></div>':'')+
       '<div id="advice"></div></div><div class="bench-bottom"><div id="unsaved"></div><div>'+
@@ -230,12 +236,13 @@ export class Garage{
     status.textContent=this.configMessage||(!check.ok&&this.configNameValue.trim()?check.error:this.configsForCar().length>=MAX_CONFIGS?'Достигнут лимит конфигураций':'В набор входят настройки, улучшения и внешний вид')
   }
   hint(key){
+    if(key==='compound')key='wingAngle'
     const text=fields.find(c=>c[0]===key)[6]
     this.el.querySelector('#advice').textContent=text
   }
   refresh(key){
     const s=cars[this.index],base=stock(s)
-    this.el.querySelectorAll('input[data-key]').forEach(slider=>{
+    this.el.querySelectorAll('input[type="range"][data-key]').forEach(slider=>{
       const {key:k,axle:a}=slider.dataset,n=this.draft[k][a]
       if(k==='ratios'){
         const [min,max]=gearLimits(this.draft.ratios,+a)
@@ -245,7 +252,8 @@ export class Garage{
         slider.disabled=min===max
       }
       const out=this.el.querySelector('#'+k+a)
-      out.textContent=format(n)
+      out.textContent=k==='frontTorque'?n+' / '+(100-n):format(n)
+      if(k==='frontTorque')slider.setAttribute('aria-valuetext',n+'% спереди, '+(100-n)+'% сзади')
       out.classList.toggle('changed',n!==base[k][a])
       const pct=value=>(value-slider.min)/Math.max(0.01,slider.max-slider.min)*100+'%'
       slider.style.setProperty('--pos',pct(n))
@@ -262,6 +270,12 @@ export class Garage{
       this.el.querySelector('.diff-sketch').style.setProperty('--lock',lock+'%')
     }
     if(this.tab===3)this.el.querySelector('#gearPlot').innerHTML=gearChart(s,this.draft.ratios,this.draft.finalDrive[0])
+    if(this.tab===5){
+      this.el.querySelector('.rubber-info').textContent=compounds[this.draft.compound[0]].hint
+      const {wingForce,wingDrag}=wingAero(this.draft.wingAngle[0])
+      const force=k=>Math.round(k*(150/3.6)**2)
+      this.el.querySelector('#aeroEstimate').textContent='Прижим +'+force(wingForce)+' Н · Сопротивление +'+force(wingDrag)+' Н'
+    }
     this.world.pose(this.index,this.draft,true)
   }
   saveConfigs(next,message){

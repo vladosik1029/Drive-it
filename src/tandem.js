@@ -16,6 +16,7 @@ export function panel(btn,track,model,wet){
     '<pre>npm run tandem:lan</pre><p>Открой игру по адресу из окна сервера. Друг в той же сети открывает указанный там сетевой адрес и вводит код твоей комнаты.</p>'+
     '<a class="hot wide" href="http://127.0.0.1:8787/">Открыть на этом ПК</a>'
   return '<div class="summary">'+model.name+'<small>2 пилота</small></div>'+
+    '<label class="duel-choice"><input type="checkbox" id="duelChoice"><span>Дуэль · 2 × 45 с<small>Веди в заносе. В погоне повторяй угол в 4–6 м позади. Во втором заезде роли меняются.</small></span></label>'+
     btn('host','Создать комнату','hot wide')+'<p class="roomHelp">Трасса · '+track.name+(wet?' · дождь':' · сухо')+'<br>Поделись адресом сервера и кодом с другом.</p>'+
     '<div class="roomJoin"><label for="roomInput">Код друга</label><input id="roomInput" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC123">'+
     btn('join','Войти','row')+'</div><p id="roomError" role="status">Трассу и погоду выбирает организатор. Контакт между машинами отключён.</p>'
@@ -34,7 +35,7 @@ export class Tandem {
       return
     }
     this.leave()
-    this.hello=create?{type:'create',car,track,style,wet}:{type:'join',car,code,style}
+    this.hello=create?{type:'create',car,track,style,wet,duel:get('duelChoice').checked}:{type:'join',car,code,style}
     this.dial()
   }
   dial(){
@@ -51,6 +52,9 @@ export class Tandem {
         return
       }
       switch(m.type){
+        case 'duel':
+          this.scoreboard(m)
+          break
         case 'welcome':{
           clearTimeout(timeout)
           const resuming=!!this.room
@@ -95,6 +99,23 @@ export class Tandem {
   status(text){
     if(get('peerStatus'))get('peerStatus').textContent=text
   }
+  rematch(){
+    if(this.ready&&this.room?.duel&&this.socket.readyState===WebSocket.OPEN)
+      this.socket.send(JSON.stringify({type:'rematch'}))
+  }
+  scoreboard({phase,left,leader,wait,points,pair,votes}){
+    if(!this.room?.duel||!get('duel'))return
+    const me=this.room.slot,peer=1-me,finish=phase==='finish'
+    const role=me===leader?'Лидер':'Погоня'
+    const result=points[me]===points[peer]?'Ничья':points[me]>points[peer]?'Победа':'Поражение'
+    const time=wait?'Ожидание':phase==='run'?left+' с':(leader?'Смена · ':'Старт · ')+left+' с'
+    get('duelPhase').textContent=finish?result:role+' '+(leader+1)+'/2 · '+time
+    get('duelScore').textContent='Ты '+points[me]+'  /  Друг '+points[peer]+'  ·  Пара '+pair
+    const button=get('rematch')
+    button.hidden=!finish
+    button.disabled=votes[me]
+    button.textContent=votes[me]?'Ждём друга':votes[peer]?'Принять реванш':'Реванш'
+  }
   hide(message){
     this.peer=null
     this.samples=new Samples()
@@ -119,8 +140,10 @@ export class Tandem {
   }
   markup(){
     if(!this.room)return ''
+    const duel=this.room.duel?'<div id="duel"><b id="duelPhase"></b><span id="duelScore"></span>'+
+      '<button id="rematch" type="button" data-act="rematch" hidden>Реванш</button></div>':''
     return '<div id="pair"><small>Комната <b id="roomCode">'+this.room.code+'</b></small><span id="peerStatus">'+
-      (this.failed?'Связь потеряна · выйди в меню':'Ждём второго пилота')+'</span></div>'
+      (this.failed?'Связь потеряна · выйди в меню':'Ждём второго пилота')+'</span>'+duel+'</div>'
   }
   tick(c,paused,now){
     if(!this.ready)return

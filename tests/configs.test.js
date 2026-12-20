@@ -10,7 +10,7 @@ test('all fleet profiles retain every garage control and upgrades without sharin
     const item=createConfig(spec,'  Связки   03  ',tune,levels)
     assert.equal(item.name,'Связки 03')
     assert.deepEqual(item.tune,tune)
-    assert.equal(fields.reduce((n,[k])=>n+item.tune[k].length,0),28)
+    assert.equal(fields.reduce((n,[k])=>n+item.tune[k].length,0),spec.drive==='AWD'?31:30)
     assert.ok(validConfig(spec,item))
     tune.height[0]=142;levels[0]=0
     assert.notEqual(item.tune.height[0],142)
@@ -34,4 +34,18 @@ test('legacy saves and malformed or duplicate config slots are isolated per vehi
   assert.ok(!configName('  ПАРНЫЙ  0 ',list).ok)
   assert.ok(!configName(' ').ok)
   assert.ok(!configName('д'.repeat(25)).ok)
+})
+
+test('28-setting garage slots migrate to the factory tyres, aero and torque split',()=>{
+  for(const spec of cars){
+    const tune=preset(spec,'flow')
+    const slot=createConfig(spec,'Клуб',tune,[0,1,2])
+    for(const key of ['compound','wingAngle','frontTorque'])delete slot.tune[key]
+    assert.deepEqual(sanitizeConfigs(spec,[slot])[0].tune,tune)
+    for(const bad of [{compound:[1.5]},{wingAngle:[16]},{frontTorque:[91]}]){
+      assert.equal(validConfig(spec,{...slot,tune:{...slot.tune,...bad}}),false)
+    }
+    delete slot.tune.spring
+    assert.equal(validConfig(spec,slot),false)
+  }
 })

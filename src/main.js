@@ -10,12 +10,12 @@ import {cars,tracks,upgrades} from './data.js'
 import {Car,DT} from './physics.js'
 import {Sound} from './audio.js'
 import {Garage} from './garage.js'
-import {normalize} from './tuning.js'
+import {controls,commands,Controller,keyLabel,commandFor,driveInput,rebind,helpPanel} from './controls.js'
+import {profile,storageKey,backup,restore,rememberMode,personal,savePersonal,badges,unlocked,equip} from './profile.js'
 import {Users} from 'lucide'
 import {Tandem,panel} from './tandem.js'
 import {presets,qualityName} from './graphics.js'
-import {appearance} from './appearance.js'
-import {MODES,RACE_PACES,racePace,TimedEvent,CircuitOpponent,formatTime,eventRecord,saveEventRecord} from './events.js'
+import {MODES,RACE_PACES,TimedEvent,CircuitOpponent,formatTime,eventRecord,saveEventRecord} from './events.js'
 const portraits=import.meta.glob('./catalog/*.webp',{eager:true,query:'?url',import:'default'})
 
 const el=id=>document.getElementById(id)
@@ -39,31 +39,17 @@ function map(t,pin=false){
   return '<svg class="map" viewBox="'+t.bounds+'">'+route+markers+'</svg>'
 }
 const menu=el('menu'),overlay=el('overlay'),hud=el('hud')
-const storageKey='browse-drift-1'
-const user={credits:3000,car:0,track:0,mode:'drift',eventRecords:{},sound:true,levels:cars.map(()=>[0,0,0]),scores:[],xp:0,view:0}
-try{Object.assign(user,JSON.parse(localStorage.getItem(storageKey)))}catch{}
-if(!Object.hasOwn(MODES,user.mode))user.mode='drift'
-user.racePace=racePace(user.racePace)
-if(!user.eventRecords||typeof user.eventRecords!=='object'||Array.isArray(user.eventRecords))user.eventRecords={}
-user.scores=tracks.map((_,i)=>Number.isFinite(user.scores?.[i])?user.scores[i]:0)
-if(!Number.isInteger(user.track)||!tracks[user.track])user.track=0
-if(!Number.isInteger(user.car)||!cars[user.car])user.car=0
-user.quality=qualityName(user.quality)
-const save=()=>{
-  try{localStorage.setItem(storageKey,JSON.stringify(user));return true}
+let stored
+try{stored=JSON.parse(localStorage.getItem(storageKey))}catch{}
+const user=profile(stored)
+const controller=new Controller()
+let capturing=null,pendingImport=null
+const label=id=>keyLabel(user.controls.bindings[id])
+const save=(data=user)=>{
+  try{localStorage.setItem(storageKey,JSON.stringify(data));return true}
   catch{notify('Сохранение недоступно');return false}
 }
-user.tunes=cars.map((s,i)=>normalize(s,user.tunes?.[i]))
-user.styles=cars.map((s,i)=>appearance(s,user.styles?.[i]))
-user.wet=user.wet===true
-user.dayCycle=user.dayCycle===true
-user.wetScores=tracks.map((_,i)=>Number.isFinite(user.wetScores?.[i])?user.wetScores[i]:0)
 const records=wet=>wet?user.wetScores:user.scores
-user.levels=cars.map((_,i)=>upgrades.map((_,j)=>{
-  const n=user.levels?.[i]?.[j]
-  return Number.isInteger(n)&&n>=0&&n<=3?n:0
-}))
-user.mix={engine:80,road:65,effects:75,ui:55,...user.mix}
 const world=new World(el('scene'),user.quality),sound=new Sound(user.mix)
 const tandem=new Tandem(world,i=>{
   if(user.mode!=='drift')return
@@ -73,12 +59,13 @@ const tandem=new Tandem(world,i=>{
 })
 const garage=new Garage(el('garage'),world,user,btn,{left:icon(ChevronLeft),right:icon(ChevronRight),x:icon(X),go:icon(ChevronsRight),bag:icon(ShoppingBag)},save)
 let car,screen='',playing=false,keys=new Set(),timer=0,last=0,acc=0,elapsed=0,runScore=0,paid=0
+let manualMode=false,handActive=false
 let event=null,opponent=null,newRecord=false
 let inspectAngle=0,inspectElevation=0,inspectDistance=0,reported=0
 const freeCamera=new FreeCamera(keys,(x,z)=>world.surfaceHeight(x,z,null))
 world.freeCamera=freeCamera
 let cameraPointer=null
-const driveView=()=>freeCamera.active?0:user.view
+const driveView=()=>freeCamera.active||car?.tumble?0:user.view
 function updateCameraTip(){
   el('freecam-mode').textContent=freeCamera.following?'Следование':'Свободный полёт'
   el('freecam-speed').textContent=Math.round(freeCamera.speed)+' м/с'
@@ -121,8 +108,9 @@ function inspectCar(){
       '</dd></div>').join('')+'</dl><p class="health-key">Колёса: ПЛ · ПП · ЗЛ · ЗП</p>':''
   el('inspection').innerHTML='<small>Осмотр · '+spec().name+'</small><h2>Кузов '+Math.round(100-car.damage)+'%</h2>'+report+
     (car.engine.radiatorDamage>0?'<small>Утечка из радиатора</small><p>Осталось жидкости · '+Math.round(car.engine.coolant*100)+'%</p>':'')+
+    '<p>Масса '+Math.round(car.mass)+' кг · Прижим на 100 км/ч '+Math.round(car.downforce*(100/3.6)**2)+' Н</p>'+
     (losses?'<small>Сорваны</small><ul>'+losses+'</ul>':'<p>Все детали на месте</p>')+
-    (alignment?'<small>Подвеска</small><ul>'+alignment+'</ul>':'')+btn('return','Продолжить · V','hot wide')
+    (alignment?'<small>Подвеска</small><ul>'+alignment+'</ul>':'')+btn('return','Продолжить · '+label('inspect'),'hot wide')
   orbit()
 }
 function returnToDrive(){
@@ -137,6 +125,10 @@ const hp=()=>Math.round(spec().hp*(1+0.12*levels()[0]))
 const mode=()=>MODES[user.mode]
 const timed=()=>user.mode!=='drift'
 const bestTime=()=>eventRecord(user.eventRecords,user.mode,user.track,car?.spec.wet??user.wet)
+const carBest=(index=user.track,wet=car?.spec.wet??user.wet)=>{
+  const best=personal(user,index,wet)
+  return best===null?'—':timed()?formatTime(best):num(best)
+}
 const splitName=i=>user.mode==='race'?'Круг '+(i+1):'Сектор '+(i+1)
 function paceChoices(label='Темп соперника'){
   return '<fieldset class="race-paces"><legend>'+label+'</legend><div>'+
@@ -150,7 +142,7 @@ function notify(s){
   timer=setTimeout(()=>msg.hidden=true,2100)
 }
 function renderMenu(){
-  menu.innerHTML='<header><div class="pilot">'+icon(SteeringWheel,29)+'<div>Пилот 01<small>УР. '+(1+Math.floor(user.xp/3000))+'<i><b style="width:'+user.xp%3000/30+'%"></b></i></small></div></div><div class="tools"><strong>'+money(user.credits)+'</strong>'+
+  menu.innerHTML='<header><button type="button" class="pilot" data-act="profile" style="--badge:'+badges[user.badge].color+'" title="Профиль и достижения">'+icon(SteeringWheel,29)+'<span>'+badges[user.badge].name+'<small>УР. '+(1+Math.floor(user.xp/3000))+'<i><b style="width:'+user.xp%3000/30+'%"></b></i></small></span></button><div class="tools"><strong>'+money(user.credits)+'</strong>'+
     btn('sound',icon(user.sound?Volume2:VolumeX),'square',user.sound?'Выключить звук':'Включить звук')+btn('settings',icon(Settings),'square','Настройки')+'</div></header>'+
     '<div class="primary"><h1>BROWSE<span>DRIFT<i></i><i></i><i></i></span></h1><nav>'+
     btn('start',flag+'Начать заезд'+icon(ChevronsRight,29),'hot')+
@@ -181,6 +173,9 @@ function home(){
   renderMenu()
 }
 function popup(name){
+  el('message').hidden=true
+  capturing=null
+  if(name!=='import')pendingImport=null
   if(stopFreeCamera()&&car)world.draw(car,0,user.view)
   keys.clear()
   const t=track()
@@ -210,7 +205,7 @@ function popup(name){
     content='<div class="weather-choice">Погода'+[ 'Сухо','Дождь' ].map((name,i)=>btn('weather-'+i,name,'','','aria-pressed="'+(!!i===user.wet)+'"')).join('')+'<span>'+(user.wet?'Мокрое покрытие · меньше сцепления':'Сухое покрытие')+'</span></div><div class="track-grid">'+tracks.map((tr,i)=>btn('track-'+i,
       '<span class="plan"><small>'+String(i+1).padStart(2,'0')+' / '+tr.type+'</small>'+map(tr)+
       (i===user.track?icon(Check):'')+'</span><b>'+tr.name+'</b><span>'+num(rallyStage(tr)?.finishDistance??tr.length)+' м　·　'+tr.difficulty+
-      '</span><small>Рекорд　'+(timed()?formatTime(eventRecord(user.eventRecords,user.mode,i,user.wet)):num(records(user.wet)[i]))+'</small>','track-choice','', 'aria-pressed="'+(i===user.track)+'"')).join('')+'</div>'
+      '</span><small>Рекорд　'+(timed()?formatTime(eventRecord(user.eventRecords,user.mode,i,user.wet)):num(records(user.wet)[i]))+'</small><small class="car-record">'+spec().name+'　'+carBest(i,user.wet)+'</small>','track-choice','', 'aria-pressed="'+(i===user.track)+'"')).join('')+'</div>'
   }
   if(name==='garage'){
     menu.hidden=true
@@ -224,15 +219,32 @@ function popup(name){
       const level=levels()[i]
       return '<div class="row upgrade">'+icon([Gauge,Disc3,Cog][i],28)+'<span><b>'+u.name+'</b><small>'+u.effect+' за уровень</small></span><b>'+[hp()+' л.с.',(100+level*5)+'%',205-level*40+' мс'][i]+'</b>'+
         '<div>'+['Завод','I','II','III'].map((name,k)=>btn('level-'+i+'-'+k,name,'',u.name+' · '+name,'aria-pressed="'+(k===level)+'"')).join('')+'</div></div>'
-    }).join('')+'<p>Выбери уровень для каждой детали. Изменения бесплатны и сохраняются отдельно для каждой машины.</p>'
+    }).join('')+'<p>Выбери уровень для каждой детали. Изменения бесплатны и сохраняются отдельно для каждой машины.</p>'+btn('profile','Оформление профиля <b>'+money(user.credits)+'</b>','row')
   }
   if(name==='help'){
     title='Управление'
-    content='<div class="bindings">'+[['W','Газ'],['S','Тормоз'],['A / D','Руль'],['Пробел','Ручник'],['Q / E','Передача − / +'],['Shift','Выжать сцепление'],['C','Сменить камеру'],['F','Свободная камера'],['R','Вернуть на трассу'],['T','Телеметрия'],['V','Осмотреть машину'],['M','Звук'],['Esc','Пауза']].map(([k,v])=>'<div><kbd>'+k+'</kbd>'+v+'</div>').join('')+'</div>'+
-    '<div class="free-camera-help"><h3>Свободная камера</h3><div class="bindings">'+[['F / C','Вернуться к обычной камере'],['G','Следовать за машиной / летать свободно'],['I J K L','Лететь вперёд / влево / назад / вправо'],['U / O','Подняться / опуститься'],['ЛКМ','Удерживай для поворота'],['Колесо','Изменить скорость полёта']].map(([k,v])=>'<div><kbd>'+k+'</kbd>'+v+'</div>').join('')+'</div></div>'+
-    '<p>Старт на первой. Для заднего хода остановитесь и дважды нажмите Q через нейтраль. Стрелки дублируют WASD.</p>'+
-    (timed()?'<p>'+mode().description+' Жёлтая метка на мини-карте показывает следующий створ. При пропуске створа нажмите R для возврата к последнему пройденному.</p>':
+    content=helpPanel(user.controls,btn)+
+      (timed()?'<p>'+mode().description+' Жёлтая метка на мини-карте показывает следующий створ. При пропуске створа нажми '+label('reset')+' для возврата.</p>':
       '<p>Разгонитесь до 45–55 км/ч, включите вторую. Коротко поверните и дёрните ручник, затем ловите занос встречным рулём и импульсами газа. Помощи в рулении нет.</p><p>Удерживайте угол от 10° на скорости выше 22 км/ч. Выпрямитесь на 1,35 с, чтобы сохранить серию. Сильный удар её обнулит.</p>')
+  }
+  if(name==='profile'){
+    title='Профиль'
+    content='<div class="summary">Уровень '+(1+Math.floor(user.xp/3000))+'<strong>'+money(user.credits)+'</strong></div>'+
+      '<small>Звания и достижения</small><p>Зарабатывай CR за дрифт. Выбранное звание и цвет появятся в главном меню.</p>'+
+      badges.map((badge,i)=>{
+        const owned=unlocked(user,i)
+        const state=user.badge===i?'Выбрано':owned?'Выбрать':badge.goal??money(badge.cost)
+        return btn('badge-'+i,'<span style="color:'+badge.color+'">'+badge.name+'</span><b>'+state+'</b>','row title-option','',
+          'aria-pressed="'+(user.badge===i)+'"'+(!owned&&(badge.goal||badge.cost>user.credits)?' disabled':''))
+      }).join('')+
+      '<div class="quality files">'+btn('export','Скачать JSON')+btn('loadfile','Загрузить JSON')+'</div>'+
+      '<input type="file" id="profileFile" accept=".json,application/json" hidden>'
+  }
+  if(name==='import'){
+    title='Заменить профиль?'
+    content='<p>Текущие настройки, конфигурации и рекорды будут заменены данными из файла. Перед заменой можно скачать копию.</p>'+
+      '<div class="summary">'+cars[pendingImport.car].name+'<strong>'+money(pendingImport.credits)+'</strong></div>'+
+      btn('export','Скачать текущий профиль','row')+btn('confirmimport','Заменить профиль','wide hot')+btn('profile','Отмена','row')
   }
   if(name==='settings'){
     title='Настройки'
@@ -245,7 +257,7 @@ function popup(name){
     '<div class="mixer">'+Object.entries({engine:'Двигатель',road:'Шины и дорога',effects:'Механика и удары',ui:'Меню'}).map(([k,label])=>'<label>'+label+'<output>'+user.mix[k]+'%</output><input type="range" min="0" max="100" step="1" value="'+user.mix[k]+'" data-bus="'+k+'"></label>').join('')+'</div>'+
     btn('camera',icon(CarFront)+'Камера <b>'+['Ближняя','Дальняя','Капот','Из салона'][user.view]+'</b>','row')+
     btn('fullscreen',icon(document.fullscreenElement?Shrink:Expand)+(document.fullscreenElement?'Выйти из полного экрана':'На весь экран'),'row')+
-    '<p>Секвентальная КПП · Ручное переключение · Без коррекции руля и траектории</p>'+btn('credits','Авторы звуков','row')
+    '<p>Секвентальная КПП · Ручное переключение · Без коррекции руля и траектории</p>'+btn('credits','Авторы звуков','row')+(!car?btn('profile','Профиль и сохранения','row'):'')
   }
   if(name==='credits'){
     title='Авторы звуков'
@@ -254,7 +266,7 @@ function popup(name){
   if(name==='pause'){
     title='Пауза'
     content='<div class="summary">'+t.name+'<strong>'+(event?formatTime(event.total):num(car.score)+' ОЧК.')+'</strong></div>'+
-    btn('resume',icon(Play)+'Продолжить','hot wide')+btn('inspect',icon(CarFront)+'Осмотреть машину · V','row')+btn('help',icon(Keyboard)+'Управление','row')+
+    btn('resume',icon(Play)+'Продолжить','hot wide')+btn('inspect',icon(CarFront)+'Осмотреть машину · '+label('inspect')+'','row')+btn('help',icon(Keyboard)+'Управление','row')+
     btn('settings',icon(Settings)+'Настройки','row')+(opponent?paceChoices('Темп на новый заезд'):'')+btn('restart',icon(RotateCcw)+'Новый заезд','row')+btn('exit',icon(ArrowLeft)+'В главное меню','row')+
     (event?'':'<p>Заработано '+paid+' CR. Незавершённая серия при выходе или перезапуске сгорает.</p>')
   }
@@ -267,6 +279,7 @@ function popup(name){
       '<dl class="event-splits">'+result.splits.map((split,i)=>'<div><dt>'+splitName(i)+'</dt><dd>'+formatTime(split)+'</dd></div>').join('')+
       (opponent?'<div><dt>Соперник</dt><dd>'+formatTime(opponent.finish)+'</dd></div>':'<div><dt>Штраф за возврат</dt><dd>+'+result.penalty+' с</dd></div>')+
       '<div><dt>'+(newRecord?'Новый рекорд':'Рекорд трассы')+'</dt><dd>'+formatTime(bestTime())+'</dd></div></dl>'+
+      '<div class="summary vehicle-result">'+spec().name+' · лучший результат <b>'+carBest()+'</b></div>'+
       (opponent?paceChoices('Темп на повторный заезд'):'')+
       btn('restart',icon(RotateCcw)+'Повторить заезд','hot wide')+btn('exit',icon(ArrowLeft)+'В главное меню','row')
   }
@@ -276,6 +289,8 @@ function popup(name){
   overlay.querySelector('button').focus({preventScroll:true})
 }
 function close(){
+  capturing=null
+  if(screen==='import'){popup('profile');return}
   if(screen==='result'){home();return}
   if(screen==='tandem')tandem.leave()
   if(screen==='garage'){action('cancel');return}
@@ -283,6 +298,7 @@ function close(){
   if(car){
     if(screen!=='pause'){popup('pause');return}
     playing=true
+    updateTips()
     last=performance.now()
   }
   screen=''
@@ -297,7 +313,7 @@ function switchCar(i){
   save();renderMenu()
 }
 function createCar(index=0){
-  const raceSpec={...spec(),style:user.styles[user.car],wet:tandem.room?.wet??user.wet}
+  const raceSpec={...spec(),manualStall:manualMode,style:user.styles[user.car],wet:tandem.room?.wet??user.wet}
   return new Car(raceSpec,track(),levels(),index,user.tunes[user.car])
 }
 const rivalStyle={paint:'#2478e0',accent:'#fff7db',number:'27',vinyl:3}
@@ -312,6 +328,12 @@ function drawOpponent(){
   world.showPeer(MODES.race.car,pose,rivalStyle,true)
   pin('peerPin',pose[0],pose[1])
 }
+function updateTips(){
+  el('tips').textContent=(manualMode?'N · Сцепление + передача вверх + газ　':'')+
+    ['gas','brake','left','right','hand','down','up','clutch','camera','reset','loads','inspect'].map(id=>label(id)+' '+commands[id][0]).join('　')+'　Esc Пауза'
+  el('loads').querySelector('small').textContent='Телеметрия · '+label('loads')
+  el('cameraHints').textContent='· '+label('follow')+' Переключить · '+label('free')+' / '+label('camera')+' Выход'
+}
 function start(){
   stopFreeCamera()
   if(user.sound)sound.start()
@@ -320,6 +342,8 @@ function start(){
   hud.classList.remove('inspecting')
   screen=''
   keys.clear()
+  manualMode=user.controls.manualStall
+  handActive=false
   car=createCar()
   tandem.spawn(car)
   if(user.mode==='race'){
@@ -337,10 +361,11 @@ function start(){
     '<div class="chain" id="chain"></div>'+btn('pause',icon(Pause),'square','Пауза')+
     '<div class="minimap">'+map(track(),true)+'</div><div class="instruments"><div class="dial"><i id="gear"></i><b id="speed"></b><small>КМ/Ч</small></div><div class="rpm"><i id="rev"></i></div><div id="telemetry"></div><div id="damage"></div></div>'+
     '<div class="steering"><i id="steer"></i><b id="wheel">'+icon(SteeringWheel,24)+'</b></div>'+
-    '<aside id="loads" hidden><small>Телеметрия · T</small><div class="corners">'+['ПЛ','ПП','ЗЛ','ЗП'].map((name,i)=>'<div><label>'+name+'</label><b id="load'+i+'"></b><i><em id="bar'+i+'"></em></i><span id="travel'+i+'"></span><span id="heat'+i+'"></span><span id="wear'+i+'"></span></div>').join('')+'</div><div id="attitude"></div><div id="differential"></div><div id="engineState"></div></aside>'+
+    '<aside id="loads" hidden><small>Телеметрия · '+label('loads')+'</small><div class="corners">'+['ПЛ','ПП','ЗЛ','ЗП'].map((name,i)=>'<div><label>'+name+'</label><b id="load'+i+'"></b><i><em id="bar'+i+'"></em></i><span id="travel'+i+'"></span><span id="heat'+i+'"></span><span id="wear'+i+'"></span></div>').join('')+'</div><div id="attitude"></div><div id="differential"></div><div id="engineState"></div></aside>'+
     '<div id="inspection"></div><div id="orbit-tip">ЛКМ · Вращение　　 Колесо · Масштаб</div>'+
-    '<div class="tips" id="tips">W Газ　 A D Руль　 S Тормоз　 Пробел Ручник　 Q E КПП　 Shift Сцепление　 C Камера　 F Свободная камера　 R Возврат　 T Телеметрия　 V Осмотр　 Esc Пауза</div>'+
-    '<div id="freecam-tip"><div><b id="freecam-mode"></b> <span>· G Переключить · F / C Выход</span></div><div>I J K L Полёт · U / O Вверх / вниз</div><div>ЛКМ Обзор · Колесо <span id="freecam-speed"></span></div></div>'
+    '<div class="tips" id="tips"></div>'+
+    '<div id="freecam-tip"><div><b id="freecam-mode"></b> <span id="cameraHints"></span></div><div>I J K L Полёт · U / O Вверх / вниз</div><div>ЛКМ Обзор · Колесо <span id="freecam-speed"></span></div></div>'
+  updateTips()
   if(opponent)drawOpponent()
   world.draw(car,0,user.view)
   update()
@@ -370,6 +395,39 @@ function action(a){
     return
   }
   switch(cmd){
+    case 'rematch':tandem.rematch();break
+    case 'bind':
+      if(screen!=='help')return
+      capturing=n
+      overlay.querySelectorAll('.key-grid button').forEach(b=>b.classList.toggle('capture',b.dataset.act===a))
+      el('keyGuide').textContent=commands[n][0]+' · нажми клавишу или Esc для отмены'
+      break
+    case 'bindings':user.controls.bindings=controls().bindings;save();popup('help');break
+    case 'pad':case 'stall':{
+      const k=cmd==='pad'?'gamepad':'manualStall'
+      user.controls[k]=!user.controls[k]
+      save();popup('help');break
+    }
+    case 'badge':{
+      const next={...user,owned:[...user.owned]}
+      if(equip(next,+n)&&save(next)){
+        Object.assign(user,next)
+        renderMenu();popup('profile')
+      }
+      break
+    }
+    case 'export':{
+      const link=document.createElement('a')
+      link.href=URL.createObjectURL(new Blob([backup(user)],{type:'application/json'}))
+      link.download='Browse-Drift-'+new Date().toISOString().slice(0,10)+'.json'
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+      break
+    }
+    case 'loadfile':el('profileFile').click();break
+    case 'confirmimport':
+      if(screen==='import'&&pendingImport&&save(pendingImport))location.reload()
+      break
     case 'pace':
       if(!['mode','pause','result'].includes(screen)||!Object.hasOwn(RACE_PACES,n))return
       user.racePace=n
@@ -382,9 +440,8 @@ function action(a){
       if(!Object.hasOwn(MODES,n))return
       if(user.mode!==n){
         tandem.leave()
-        user.mode=n
-        user.track=mode().track
-        switchCar(mode().car)
+        rememberMode(user,n)
+        switchCar(user.car)
       }
       close()
       break
@@ -466,18 +523,19 @@ function update(){
     user.xp+=score-runScore
     const scores=records(car.spec.wet)
     scores[user.track]=Math.max(score,scores[user.track])
+    savePersonal(user,score,car.spec.wet)
     runScore=score;save()
   }
   if(event){
     const {countdown,time,total,missed,wrong,splits,penalty,target}=event
     const step=Math.min(splits.length+1,opponent?2:3)
     const position=opponent?(opponent.distance<=event.progress?'1 / 2':'2 / 2'):''
-    const label=opponent?'Круг '+step+' / 2　·　Позиция '+position:'Сектор '+step+' / 3'
+    const progress=opponent?'Круг '+step+' / 2　·　Позиция '+position:'Сектор '+step+' / 3'
     el('score').textContent=formatTime(total)
     el('best').textContent='РЕКОРД  '+formatTime(bestTime())+(car.spec.wet?' · ДОЖДЬ':'')
-    el('eventStatus').textContent=label+(penalty?'　·　+'+penalty+' с':'')
+    el('eventStatus').textContent=progress+(penalty?'　·　+'+penalty+' с':'')
     el('eventSplit').textContent=splits.length?splitName(splits.length-1)+'　'+formatTime(splits.at(-1)):''
-    const status=countdown?'Старт через '+countdown:missed?'Пропущен створ · R':wrong>.55?'Неверное направление':time<1.1?'СТАРТ':''
+    const status=countdown?'Старт через '+countdown:missed?'Пропущен створ · '+label('reset'):wrong>.55?'Неверное направление':time<1.1?'СТАРТ':''
     el('chain').className='chain event-chain'+(missed||wrong>.55?' warning':'')
     el('chain').textContent=status
     if(target)pin('gatePin',target.x,target.z)
@@ -491,7 +549,10 @@ function update(){
   el('rev').style.width=Math.min(100,rpm/spec().redline*100)+'%'
   el('rev').style.background=rpm>spec().redline*0.9?'#ff3e1a':'#fafafa'
   el('telemetry').textContent=num(rpm)+' ОБ/МИН　 '+Math.round(Math.abs(angle))+'°'
-  el('damage').textContent=(keys.has('Space')?'РУЧНИК　':'')+(car.clutch<0.7?'СЦЕПЛ.　':'')+'КУЗОВ '+Math.round(100-damage)+'%'
+  el('damage').textContent=(handActive?'РУЧНИК　':'')+(car.clutch<0.7?'СЦЕПЛ.　':'')+'КУЗОВ '+Math.round(100-damage)+'%'
+  if(car.tumble)el('damage').textContent+=' · ПЕРЕВОРОТ · '+label('reset')+' ВОЗВРАТ'
+  else if(car.engine.stalled)el('damage').textContent+=' · ЗАГЛОХ · '+label('ignition')+' СТАРТЕР'
+  if(car.engine.overrev>0)el('damage').textContent+=' · ПЕРЕКРУТ'
   if(car.engine.temp>112)el('damage').textContent+=' · ПЕРЕГРЕВ'
   else if(car.engine.radiatorDamage>0.02)el('damage').textContent+=' · УТЕЧКА'
   if(car.engine.mechanicalDamage>.07)el('damage').textContent+=' · МОТОР'
@@ -501,7 +562,7 @@ function update(){
   if(car.brakes.fade.some(f=>f<0.92))el('damage').textContent+=' · ПЕРЕГРЕВ ТОРМОЗОВ'
   if(car.debris.length>reported){
     reported=car.debris.length
-    notify('Оторвано деталей · '+reported+'　 V Осмотр')
+    notify('Оторвано деталей · '+reported+'　 '+label('inspect')+' Осмотр')
   }
   if(!el('loads').hidden){
     car.wheels.forEach((w,i)=>{
@@ -547,6 +608,13 @@ document.addEventListener('click',e=>{
   else if(e.target===overlay)close()
 })
 overlay.addEventListener('input',e=>{
+  const control=e.target.dataset.control
+  if(control){
+    user.controls[control]=+e.target.value
+    e.target.parentNode.querySelector('output').textContent=e.target.value+'%'
+    save()
+    return
+  }
   const bus=e.target.dataset.bus
   if(!bus)return
   user.mix[bus]=+e.target.value
@@ -554,10 +622,36 @@ overlay.addEventListener('input',e=>{
   sound.volume()
   save()
 })
+overlay.addEventListener('change',async e=>{
+  if(e.target.id!=='profileFile')return
+  const file=e.target.files[0]
+  if(!file)return
+  e.target.value=''
+  try{
+    if(file.size>2*1024*1024)throw Error()
+    const next=restore(await file.text())
+    if(!e.target.isConnected)return
+    pendingImport=next
+    popup('import')
+  }catch{notify('Не удалось прочитать профиль Browse Drift · нужен JSON до 2 МБ')}
+})
 document.addEventListener('fullscreenchange',()=>{if(screen==='settings')popup(screen)})
 document.addEventListener('keydown',e=>{
   const k=e.code
   if(e.ctrlKey||e.metaKey||e.altKey)return
+  if(capturing){
+    e.preventDefault()
+    if(e.repeat)return
+    if(k!=='Escape'){
+      if(!rebind(user.controls.bindings,capturing,k)){
+        el('keyGuide').textContent='Клавиша зарезервирована. Выбери другую или нажми Esc.'
+        return
+      }
+      save()
+    }
+    popup('help')
+    return
+  }
   if(screen==='garage'){
     if(k==='Escape'&&!e.repeat&&garage.dismissConfigs())return
     if(e.target.id==='raceNumber'||e.target.type==='color')return
@@ -568,7 +662,7 @@ document.addEventListener('keydown',e=>{
   }
   if(k==='Enter'&&e.target.id==='roomInput'&&!e.repeat){action('join');return}
   if(screen==='inspect'){
-    if(!e.repeat&&(k==='KeyV'||k==='Escape'))returnToDrive()
+    if(!e.repeat&&(k===user.controls.bindings.inspect||k==='Escape'))returnToDrive()
     return
   }
   if(k==='Escape'&&!e.repeat){
@@ -590,21 +684,34 @@ document.addEventListener('keydown',e=>{
   e.preventDefault()
   if(e.repeat)return
   keys.add(k)
-  if(k==='KeyE'||k==='KeyQ')car.shift(k==='KeyE'?1:-1)
-  if(k==='KeyC')action('camera')
-  if(k==='KeyF'&&!stopFreeCamera()){
+  driveCommand(commandFor(user.controls.bindings,k))
+})
+function driveCommand(command){
+  if(command==='pause'&&screen==='pause'){close();return}
+  if(!playing)return
+  if(command==='pause'||command==='lost'){
+    pause()
+    if(command==='lost')notify('Геймпад отключён')
+    return
+  }
+  if(command==='ignition'&&car.engine.stalled){
+    notify(car.restartEngine()?'Двигатель запущен':'Выжми сцепление или включи нейтраль')
+  }
+  if(command==='up'||command==='down')car.shift(command==='up'?1:-1)
+  if(command==='camera')action('camera')
+  if(command==='free'&&!stopFreeCamera()){
     freeCamera.start()
     hud.classList.add('free-camera-active')
     updateCameraTip()
   }
-  if(k==='KeyG'&&freeCamera.active){
+  if(command==='follow'&&freeCamera.active){
     freeCamera.toggleFollow()
     updateCameraTip()
   }
-  if(k==='KeyV')inspectCar()
-  if(k==='KeyT')el('loads').hidden=!el('loads').hidden
-  if(k==='KeyM')action('sound')
-  if(k==='KeyR'){
+  if(command==='inspect')inspectCar()
+  if(command==='loads')el('loads').hidden=!el('loads').hidden
+  if(command==='mute')action('sound')
+  if(command==='reset'){
     stopFreeCamera()
     const score=car.score
     const penalty=event?.penalty
@@ -616,7 +723,7 @@ document.addEventListener('keydown',e=>{
     world.race(car)
     notify(event?(event.penalty>penalty?'Возврат к створу · +5 секунд':'Возврат к створу'):'Машина восстановлена')
   }
-})
+}
 document.addEventListener('keyup',e=>keys.delete(e.code))
 window.addEventListener('blur',()=>{keys.clear();if(playing)pause()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pause()})
@@ -673,15 +780,20 @@ menu.addEventListener('pointermove',e=>{
   }
 })
 menu.addEventListener('lostpointercapture',()=>drag=null)
-const hold=(a,b)=>keys.has(a)||keys.has(b)
 function loop(time){
   requestAnimationFrame(loop)
+  const pad=controller.poll(user.controls.gamepad,driveCommand)
+  if(screen==='help'){
+    const status=!user.controls.gamepad?'Выкл':pad?'Подключён':'Нажми кнопку'
+    if(el('padState').textContent!==status)el('padState').textContent=status
+  }
   if(screen==='garage'&&user.sound)sound.rev(garage.index,keys.has('KeyW'),time)
   if(car&&!playing)tandem.tick(car,true,time)
   if(!playing)return
   const dt=Math.max(0,Math.min((time-last)/1000,0.12))
   elapsed+=dt;last=time;acc+=dt
-  const input={gas:hold('KeyW','ArrowUp'),brake:hold('KeyS','ArrowDown'),left:hold('KeyA','ArrowLeft'),right:hold('KeyD','ArrowRight'),clutch:hold('ShiftLeft','ShiftRight'),hand:keys.has('Space')}
+  const input=driveInput(keys,user.controls,pad)
+  handActive=!!input.hand
   let impact=0
   while(acc>=DT){
     if(!event||event.clock>=0){
@@ -704,7 +816,8 @@ function loop(time){
     acc=0
     sound.play(car,false)
     newRecord=saveEventRecord(user.eventRecords,user.mode,user.track,car.spec.wet,event.total)
-    if(newRecord)save()
+    const vehicleRecord=savePersonal(user,event.total,car.spec.wet)
+    if(vehicleRecord||newRecord)save()
     popup('result')
   }
 }

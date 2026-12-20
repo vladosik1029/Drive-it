@@ -132,12 +132,42 @@ h2{font:400 28px var(--title);text-transform:uppercase}
   .track-choice .plan .map{height:clamp(72px,11vh,112px)}
 }
 p{font-size:14px;line-height:1.65;font-weight:600;color:#ceced6;margin-top:18px}
-.bindings{display:grid;grid-template-columns:1fr 1.2fr;gap:10px}
-.bindings div{font-size:13px;display:flex;align-items:center;gap:10px}
+.pilot{color:var(--badge);padding:0;text-align:left}
+.pilot>svg{color:inherit;border-color:color-mix(in srgb,var(--badge) 42%,transparent)}
+.pilot:hover>svg{background:#ffffff25}
+.title-option{padding:12px 15px}
+.title-option[aria-pressed=true]{border-color:#ff7454;background:#ff432214}
+.title-option b{font:700 13px 'Manrope Variable'}
+.quality.files{margin:22px 0 0}
+.title-option:disabled{opacity:.72}
+@media(max-height:800px){
+  #overlay section:has(.files,.driver){padding:20px 24px}
+  #overlay section:has(.files,.driver) .heading{margin-bottom:14px}
+  .title-option{padding:10px 12px;margin-top:7px}
+  .quality.files{margin-top:14px}
+}
+.track-choice .car-record{margin-top:0;color:#ccced9;letter-spacing:.7px}
+.vehicle-result{font-size:14px}
+#overlay section:has(.driver){width:min(960px,95vw)}
+.driver{display:grid;grid-template-columns:1.26fr 1fr;gap:32px}
+.driver small{color:#ff896b}
+.driver p{margin:10px 0 16px;font-size:13px}
+.driver .row{padding:10px 14px;font-size:14px}
+.driver .row b{font-size:14px;color:#ffaf95}
+.driver .mixer{grid-template-columns:1fr;gap:8px;margin:12px 0}
+.key-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.key-grid button{padding:5px 8px 5px 12px;border:1px solid #fff1;justify-content:space-between;font-size:13px;text-align:left;gap:5px;background:#ffffff09;border-radius:6px}
+.key-grid button:hover{background:#ffffff18}
+.key-grid button.capture{border-color:var(--hot);background:#ff432223}
+.key-grid kbd{font-size:12px;padding:4px 6px;white-space:nowrap}
+@media(min-width:851px) and (max-height:800px){
+  .key-grid button{padding-block:3px}
+  .driver p{margin:6px 0 10px;font-size:12px}
+  .driver+p,.driver+p+p{margin-top:6px;font-size:12px}
+}
+@media(max-width:850px){.driver{grid-template-columns:1fr;gap:10px}}
+@media(max-width:480px){.key-grid{grid-template-columns:1fr}}
 kbd{font:700 14px 'Manrope Variable';padding:6px 11px;background:#37373d;border-radius:4px;border:1px solid #ffffff24;min-width:38px;text-align:center}
-.free-camera-help{margin-top:22px;padding-top:14px;border-top:1px solid #ffffff24}
-.free-camera-help h3{margin:0 0 12px;font:400 16px var(--title)}
-.free-camera-help kbd{flex-shrink:0;white-space:nowrap}
 #message{position:fixed;left:50%;bottom:8%;transform:translateX(-50%);background:#101116ef;color:white;border:1px solid #ffffff2e;padding:12px 23px;border-radius:8px;z-index:5}
 #hud:not([hidden])~#message{top:19%;bottom:auto}
 #hud{background:linear-gradient(0deg,#08091194,transparent 26%,transparent 82%,#10111860);text-shadow:0 2px 6px #10121a91}
@@ -207,7 +237,6 @@ kbd{font:700 14px 'Manrope Variable';padding:6px 11px;background:#37373d;border-
   .car-label{font-size:24px}
   .car-label small{font-size:9px;gap:3px}
   .route>svg{display:none}
-  .bindings{grid-template-columns:1fr}
 }
 @media(max-height:650px) and (min-aspect-ratio:11/10){
   nav button{min-width:214px;height:6.8vh}

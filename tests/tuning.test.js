@@ -53,6 +53,47 @@ test('a friction differential progressively limits relative speed',()=>{
   assert.ok(results[0]>results[1]&&results[1]>results[2]&&results[2]>0)
   assert.equal(results[3],0)
 })
+
+function coastCar(spec,track,tune,speed){
+  const c=new Car(spec,track,undefined,0,tune)
+  c.gear=0
+  c.u=c.speed=speed
+  for(const wheel of c.wheels)wheel.omega=speed/.333
+  return c
+}
+test('tyre compounds have different stopping distances on dry asphalt, in rain and on gravel',()=>{
+  function distance(compound,wet=false,surface='asphalt'){
+    const car=coastCar({...cars[0],wet},{...tracks[0],surface},{compound:[compound]},20)
+    const start=car.z
+    for(let i=0;i<800&&car.speed>.3;i++)car.step({brake:true})
+    assert.ok(car.speed<=.3&&car.damage===0)
+    return start-car.z
+  }
+  assert.ok(distance(3)<distance(2)&&distance(2)<distance(1))
+  assert.ok(distance(1,true)<distance(0,true)&&distance(0,true)<distance(3,true))
+  assert.ok(distance(5,false,'gravel')<distance(0,false,'gravel'))
+  const drift=configure(cars[0],{compound:[4]}).setup.tyres
+  assert.ok(drift[1].asphaltGrip<drift[0].asphaltGrip&&drift[1].wearRate<1)
+})
+test('more wing angle trades straight-line speed for increased rear axle load',()=>{
+  const [stock,high]=[0,15].map(angle=>{
+    const car=coastCar(cars[10],tracks[0],{wingAngle:[angle]},40)
+    for(let i=0;i<100;i++)car.step({})
+    return car
+  })
+  assert.ok(high.speed<stock.speed)
+  assert.ok(high.wheels[2].load>stock.wheels[2].load+150)
+})
+test('adjustable centre split reaches the driveline on AWD only',()=>{
+  const drive=(spec,data)=>new Car(spec,tracks[0],undefined,0,data).drivetrain.axles
+  assert.equal(drive(cars[7])[0].share,.48)
+  assert.equal(drive(cars[9])[0].share,.58)
+  for(const spec of cars){
+    const axles=drive(spec,{frontTorque:[15]})
+    if(spec.drive==='AWD')assert.deepEqual(axles.map(a=>a.share),[.2,.8])
+    else assert.deepEqual(axles.map(a=>a.share),[1])
+  }
+})
 test('pressure, camber and ride height couple into wheel and body dynamics',()=>{
   const s=cars[0]
   const c=new Car(s,tracks[0],undefined,0,{pressure:[1.6,3.2],height:[90,130],camber:[-5,0]})

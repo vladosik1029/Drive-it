@@ -30,15 +30,21 @@ export class Drivetrain{
     }
     // The flywheel can exchange angular momentum with the driven wheels
     // through the clutch, within its capacity and the engine's idle limit.
-    const engine=car.rpm/9.5493+dt*(drive-drag)/this.flywheel
+    const manual=car.spec.manualStall,stalled=car.engine.stalled
+    const idle=manual?clamp((950-car.rpm)*.25,0,42):0
+    const engine=stalled?0:car.rpm/9.5493+dt*(drive+idle-drag)/this.flywheel
     const linked=ratio!==0?car.clutch:0
-    const capacity=linked*(car.shiftTime?0:torque*1.72)*(1-car.engine.wear*0.58)
+    const capacity=linked*(car.shiftTime?0:torque*(stalled?.2:1.72))*(1-car.engine.wear*0.58)
     const reflectedInertia=frontOnly?1/this.axles[0].inertia:this.reflectedInertia
-    const lock=(engine-free*ratio)/(1/this.flywheel+ratio*ratio*reflectedInertia)
-    const available=Math.max(0,engine-950/9.5493)*this.flywheel
+    const lock=(engine-free*ratio)/(stalled&&ratio!==0?ratio*ratio*reflectedInertia:1/this.flywheel+ratio*ratio*reflectedInertia)
+    const floor=manual?0:950
+    const available=stalled?capacity*dt:Math.max(0,engine-floor/9.5493)*this.flywheel
     const impulse=clamp(lock,-capacity*dt,Math.min(capacity*dt,available))
     car.engine.slip(dt,impulse/dt,car.rpm/9.5493-carrier*ratio)
-    car.rpm=clamp((engine-impulse/this.flywheel)*9.5493,950,redline+400)
+    const rpm=clamp((engine-impulse/this.flywheel)*9.5493,floor,redline*1.5)
+    if(manual&&rpm<480)car.engine.stalled=true
+    car.rpm=car.engine.stalled?0:rpm
+    if(impulse<0)car.engine.backdrive(dt,car.rpm)
     const shaft=impulse*ratio*0.94
     car.activeLock=impulse>0?setup.lock:setup.coast
     for(const axle of this.axles){

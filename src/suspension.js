@@ -6,7 +6,8 @@ export function makeWheels(spec){
   return [-1,1,-1,1].map((side,i)=>{
     const axle=i>>1
     const staticLoad=spec.mass*G*(axle?1-spec.front:spec.front)*0.5
-    return {axle,side,staticLoad,load:staticLoad,x:spec.base*(1-axle-spec.front),y:side*0.815,
+    return {axle,side,staticLoad,load:staticLoad,unsprung:spec.setup.unsprung,waterDepth:0,
+      x:spec.base*(1-axle-spec.front),y:side*0.815,
       omega:0,spin:0,steer:0,slip:0,latSlip:0,travel:0,travelRate:0,lift:0,vz:0,road:0,
       roadRate:0,grip:1,camber:0,toe:0,bend:0,tx:0,ty:0,reaction:0,detached:false,
       mountDamage:0,damperDamage:0,steeringDamage:0}
@@ -22,6 +23,7 @@ export function sampleRoad(car,dt,initial=false){
     const p=car.track.nearest(x,contactZ,car.index)
     const kerb=Math.min(1,Math.max(0,(Math.abs(p.offset)-half+0.78)/0.28))
     let z,grip
+    w.waterDepth=0
     if(car.track.surface==='gravel'){
       const distance=(p.i+p.t)/car.track.samples.length*2*Math.PI
       // Periodic ridges and offset-dependent patches stay fixed in world
@@ -35,9 +37,11 @@ export function sampleRoad(car,dt,initial=false){
       grip=1-0.18*kerb
       if(car.spec.wet&&!w.detached){
         const depth=puddleDepth(car.track,x,contactZ)
+        w.waterDepth=depth
         if(depth>0){
           const speed=Math.hypot(car.u-w.y*car.r,car.v+w.x*car.r)
-          grip*=waterGrip(depth,speed,w.pressure)
+          const loss=1-waterGrip(depth,speed,w.pressure)
+          grip*=Math.max(.15,1-loss*(car.spec.setup.tyres[w.axle].waterGrip??1))
         }
       }
     }
@@ -71,12 +75,14 @@ export function sampleRoad(car,dt,initial=false){
 }
 
 export function vertical(car,dt){
-  const {mass,setup,base}=car.spec
-  const {cg,unsprung}=setup
-  const sprung=mass-4*unsprung
-  let heave=-setup.downforce*(car.u*car.u+car.v*car.v)
+  const {setup,base}=car.spec
+  const {cg}=setup
+  const {mass,sprungMass:sprung}=car
+  const speed2=car.u*car.u+car.v*car.v
+  let heave=-car.downforce*speed2
   const ax=car.hasTerrain?car.contactAx:car.ax,ay=car.hasTerrain?car.contactAy:car.ay
   let pitch=car.airborne?0:mass*cg*ax,roll=car.airborne?0:mass*cg*ay
+  pitch+=car.aeroPitch*speed2
   const attitude=car.pitch+car.gradePitch
   const nose=car.hasTerrain?Math.sin(attitude):attitude
   const bank=car.hasTerrain?Math.sin(car.roll):car.roll
@@ -125,7 +131,7 @@ export function vertical(car,dt){
     const impactSpeed=w.roadRate-w.vz
     const tyreDamping=510+(car.hasTerrain?420*Math.max(0,impactSpeed-0.7):0)
     w.load=elastic>0?Math.max(0,elastic+tyreDamping*impactSpeed):0
-    w.vz+=dt*(w.load-w.staticLoad-force)/unsprung
+    w.vz+=dt*(w.load-w.staticLoad-force)/w.unsprung
     w.lift+=dt*w.vz
     // Positive rotation tilts the top of the wheel to the left.
     const caster=a?0:Math.sin(car.steer)*Math.sin(setup.caster)

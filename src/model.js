@@ -47,6 +47,35 @@ export function buildModel(id,look){
   const chassis=panel('chassis')
   const {box,strip,rod}=chassis
   box(black,0,0.33,0,1.56,0.4,L*2-0.42,0.08)
+  // Mounted to the deformable floor, exposed during a rollover.
+  const skidPlate=mat(gravel?0x858890:0x44464b,.65,.56)
+  const pipe=mat(0x937961,.72,.37)
+  for(const s of [-1,1]){
+    box(trim,s*.61,.135,0,.085,.075,L*2-.68)
+    for(let i=0;i<5;i++)chassis.cyl(chrome,s*.61,.095,(L-.55)*(i/2-1),.015,.009,6,'y')
+  }
+  for(const z of [zf,zr])box(skidPlate,0,.137,z,1.18,.065,.09)
+  if(spec.discipline==='race'){
+    box(trim,0,.13,0,1.1,.04,L*2-.6)
+    for(const x of [-.5,-.27,0,.27,.5])box(skidPlate,x,.115,zr,.023,.052,.82)
+    for(const z of [-.82,.1,.76])box(black,0,.106,z,1.07,.014,.026)
+  }else{
+    box(skidPlate,0,.125,zf,.96,.073,.64,.018)
+    for(let i=-2;i<=2;i++)box(black,i*.145,.085,zf,.044,.01,.27)
+    for(const side of [-1,1]){
+      box(trim,side*.35,.133,.03,.35,.035,1.64)
+      for(let j=0;j<4;j++)box(black,side*.35,.114,j*.33-.48,.26,.02,.026)
+    }
+    if(spec.drive!=='FWD'){
+      rod(trim,[0,.134,zf],[0,.134,zr],.057,10)
+      box(skidPlate,0,.135,zr,.31,.117,.29,.02)
+      rod(black,[-.62,.132,zr],[.62,.132,zr],.034)
+    }
+    const line=[[.23,.12,zf],[.23,.12,-.49],[.43,.12,-.19],[.43,.12,zr],[.28,.12,L-.22]]
+    for(let i=1;i<line.length;i++)rod(pipe,line[i-1],line[i],.036,10)
+    chassis.cyl(skidPlate,.43,.128,.52,.064,.47,12,'z')
+    for(const z of [.32,.72])chassis.cyl(trim,.43,.128,z,.068,.035,12,'z')
+  }
   // Fixed cabin details are batched with the chassis.
   const cabinHeight=y=>prototype?.31+.64*y:id===10?y-.06:y
   const cabinZ=z=>prototype?z-.32:z
@@ -241,6 +270,13 @@ export function buildModel(id,look){
   }
   const nose=panel('front bumper'),rear=panel('rear bumper')
   const wing=panel('wing')
+  // Tag the moving surfaces before batching so that only the blades and
+  // their coloured strips rotate, leaving the uprights and endplates fixed.
+  wing.blade=(material,x,y,z,...dimensions)=>{
+    const blade=wing.box(material,x,y,z,...dimensions)
+    blade.userData.blade=true
+    return blade
+  }
   if(profile){
     motorsportFascias({id,L,panel,nose,rear,wing,zf,zr,spec,style,paint,black,trim,chrome,accent,tail,led,orange,red,top})
   }else{
@@ -345,7 +381,7 @@ export function buildModel(id,look){
     wing.box(black,s*span/2,wh,L-0.122,0.024,0.164,0.329,0.012)
     wing.box(red,s*(span/2+0.014),wh+0.018,L-0.115,0.005,0.021,0.231)
   }
-  wing.box(black,0,wh,L-0.103,span,0.052,0.263,0.021).rotation.x=-0.135
+  wing.blade(black,0,wh,L-0.103,span,0.052,0.263,0.021).rotation.x=-0.135
   }
   }
   const plate=flat(0xffffff)
@@ -367,7 +403,22 @@ export function buildModel(id,look){
       mesh.rotateOnWorldAxis(turn,Math.PI)
     }
   }
-  const skins=[]
+  const skins=[],blades=[]
+  const wingGroup=panels.find(g=>g.name==='wing')
+  let axis
+  for(const node of wingGroup.children){
+    const geom=node.geometry
+    const pivots=new Float32Array(2*geom.attributes.position.count)
+    if(node.userData.blade){
+      // The livery strip follows the same hinge as the blade beneath it.
+      if(!axis||Math.abs(axis.y-node.position.y)>.08)axis=node.position
+      for(let j=0;j<pivots.length;j+=2){
+        pivots[j]=axis.y
+        pivots[j+1]=axis.z
+      }
+    }
+    geom.setAttribute('hinge',new T.BufferAttribute(pivots,2))
+  }
   // The welded side panels always deform with the cage. Merge by material
   // before making the deformation buffers, keeping all fragile mounts separate.
   const welded=panels.find(g=>g.name==='chassis')
@@ -387,6 +438,11 @@ export function buildModel(id,look){
     for(const o of g.children){
       const geom=o.geometry
       const original=geom.attributes.position.array.slice()
+      if(g===wingGroup){
+        const hinges=geom.attributes.hinge.array
+        if(hinges.some(n=>n!==0))blades.push({geom,original,hinges,base:original.slice()})
+        geom.deleteAttribute('hinge')
+      }
       if(o.material===paint)geom.setAttribute('color',new T.BufferAttribute(new Float32Array(original.length).fill(1),3))
       if(g.name==='engine bay')continue
       const fold=new Float32Array(original.length/3)
@@ -395,6 +451,24 @@ export function buildModel(id,look){
         fold[j/3]=Math.sin(23*z+6*x+0.7*Math.sin(y*18))*0.7+Math.sin(37*y+9*x-z*12)*0.3
       }
       skins.push({geom,original,group:g,fold})
+    }
+  }
+  let currentAngle=0
+  function setWingAngle(degrees){
+    if(currentAngle===degrees)return
+    currentAngle=degrees
+    const angle=-T.MathUtils.degToRad(degrees),s=Math.sin(angle),c=Math.cos(angle)
+    for(const {geom,original,hinges,base} of blades){
+      for(let j=0,k=0;j<hinges.length;j+=2,k+=3){
+        if(!hinges[j])continue
+        const y=base[k+1]-hinges[j],z=base[k+2]-hinges[j+1]
+        original[k+1]=hinges[j]+y*c-z*s
+        original[k+2]=hinges[j+1]+y*s+z*c
+      }
+      geom.attributes.position.array.set(original)
+      geom.attributes.position.needsUpdate=true
+      geom.computeVertexNormals()
+      geom.computeBoundingSphere()
     }
   }
   const flare=texture(128,128,c=>{
@@ -562,11 +636,25 @@ export function buildModel(id,look){
     }
     for(const [o,,s] of lights)o.visible=!fragments.has('light-'+s)&&(detailMode!==3||s>0)
   }
+  const missing=new Set()
+  function showDamage(keys){
+    missing.clear()
+    for(const key of keys)missing.add(key)
+    for(const node of panels)if(node.name!=='engine bay')node.visible=!missing.has(node.name)
+    for(const [sprite,,s] of lights)sprite.visible=!missing.has('light-'+s)
+    for(const [i,w] of wheels.entries()){
+      w.hardware.visible=missing.has('wheel-'+i)
+      w.wheel.visible=!w.hardware.visible
+    }
+    const cover=prototype?'boot':'bonnet'
+    const engine=panels.find(g=>g.name==='engine bay')
+    if(engine)engine.visible=missing.has(cover)
+  }
   function rearLights(pressure,night){
     const braking=pressure>0.1
     tail.color.set(braking?0xff8167:0xff1a0a)
     for(const [o,,s] of brakeGlow){
-      o.visible=(night||braking)&&!fragments.has('tail-'+s)
+      o.visible=(night||braking)&&!fragments.has('tail-'+s)&&!missing.has('tail-'+s)
       o.material.opacity=night?(braking?0.98:0.49):0.33
     }
   }
@@ -587,6 +675,6 @@ export function buildModel(id,look){
     for(const [o] of lights)o.visible=true
     detail(0)
   }
-  return {root,body,wheels,style,spec,rearLights,deform,loose,syncParts,restore,glass,banner,instruments,detail,syncSuspension,
+  return {root,body,wheels,style,spec,rearLights,deform,loose,syncParts,restore,glass,banner,instruments,detail,syncSuspension,setWingAngle,showDamage,
     engineBay:panels.find(g=>g.name==='engine bay')}
 }

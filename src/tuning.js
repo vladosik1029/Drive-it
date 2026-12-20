@@ -8,6 +8,21 @@ export const controls=[
   ['lock','Блокировка под тягой','%',0,100,1,'0% даёт свободное вращение колёс, 100% жёстко связывает полуоси. Промежуточные значения ограничивают разницу скоростей при разгоне.']
 ]
 export const gearbox=[3.21,2.1,1.52,1.17,0.96,0.81]
+// Multipliers relative to each car's factory tyres. Wet grip applies to both
+// surfaces. Standing water loss and wear are separate from steady-state grip.
+export const compounds=[
+  {name:'Завод',hint:'Штатная резина этой машины с заводским балансом осей.',asphalt:1,gravel:1,wet:1,water:1,wear:1,response:1,rolling:1},
+  {name:'Дорожные',hint:'Хороший отвод воды в лужах и уверенное сцепление в дождь.',asphalt:.97,gravel:.95,wet:1.1,water:.82,wear:.92,response:.96,rolling:.97},
+  {name:'Полуслик',hint:'Быстрее реагирует на руль. Цепкий на сухом асфальте, слабее в дождь.',asphalt:1.06,gravel:.82,wet:.89,water:1.1,wear:1.13,response:1.06,rolling:1.03},
+  {name:'Слик',hint:'Максимум сцепления на сухом асфальте. Быстро изнашивается и боится луж.',asphalt:1.12,gravel:.66,wet:.66,water:1.25,wear:1.4,response:1.1,rolling:1.06},
+  {name:'Дрифт',hint:'Выносливый состав с меньшим зацепом сзади для лёгкой постановки в занос.',asphalt:1,gravel:.9,wet:.94,water:1.06,wear:.66,response:1.03,rolling:1.04,rear:.89},
+  {name:'Гравий',hint:'Лучше держит на рыхлом покрытии. Больше сопротивление качению и длиннее торможение на асфальте.',asphalt:.86,gravel:1.19,wet:1.02,water:.93,wear:1.08,response:.92,rolling:1.17}
+]
+
+export function wingAero(angle){
+  const load=angle/15
+  return {wingForce:.28*load,wingDrag:.085*load*load}
+}
 const factory={
   race:{height:[88,91],pressure:[2.15,2.1],lock:38,coast:12,steerLimit:38,
     steerSpeed:70,bias:69,handPower:60,toe:[0,0.1],caster:6},
@@ -23,14 +38,18 @@ export const fields=[...controls,
   ['bias','Баланс тормозов','%',45,80,0.1,'Доля усилия рабочего тормоза на передней оси. Смещение назад облегчает блокировку задних колёс.'],
   ['handPower','Усилие ручника','%',20,125,5,'Гидравлический ручник действует на задние диски. Слабое усилие позволяет замедлить задние колёса без мгновенной блокировки.'],
   ['toe','Схождение','°',-0.6,0.6,0.05,'На одно колесо. При положительном значении передние кромки колёс сближаются, при отрицательном расходятся.'],
-  ['caster','Кастер','°',0,12,0.5,'Увеличивает изменение развала передних колёс при повороте руля. Особенно заметно на большом вывороте.']
+  ['caster','Кастер','°',0,12,0.5,'Увеличивает изменение развала передних колёс при повороте руля. Особенно заметно на большом вывороте.'],
+  ['frontTorque','Распределение тяги','%',20,80,1,'Больше тяги спереди повышает устойчивость. На ручнике задняя ось отключается.'],
+  ['compound','Состав шин','',0,compounds.length-1,1,''],
+  ['wingAngle','Угол антикрыла','°',0,15,1,'Дополнительный прижим задней оси растёт с квадратом скорости. Большой угол увеличивает сопротивление воздуха.']
 ]
 export const tabs=[
   ['Подвеска',fields.slice(0,4)],
   ['Колёса',[fields[4],fields[5],fields[14],fields[15]]],
-  ['Привод',fields.slice(6,8)],
+  ['Привод',[fields[6],fields[7],fields[16]]],
   ['КПП',fields.slice(8,10)],
-  ['Руль и тормоза',fields.slice(10,14)]
+  ['Руль и тормоза',fields.slice(10,14)],
+  ['Шины и аэро',fields.slice(17,19)]
 ]
 export function gearLimits(ratios,i){
   return [i===5?0.5:+(ratios[i+1]+0.03).toFixed(2),i===0?4.8:+(ratios[i-1]-0.03).toFixed(2)]
@@ -42,7 +61,8 @@ export function stock(spec){
     bar:s.bar.map(k=>k/1000),camber:s.camber.map(k=>-k),pressure:[...(f.pressure??[2.2,2.2])],
     lock:[f.lock??100],coast:[f.coast??100],finalDrive:[s.finalDrive??3.78],
     ratios:[...(s.gears??gearbox)],steerLimit:[f.steerLimit??52],steerSpeed:[f.steerSpeed??100],
-    bias:[f.bias??65.1],handPower:[f.handPower??100],toe:[...(f.toe??[0,0])],caster:[f.caster??6]}
+    bias:[f.bias??65.1],handPower:[f.handPower??100],toe:[...(f.toe??[0,0])],caster:[f.caster??6],
+    frontTorque:spec.drive==='AWD'?[Math.round((s.frontDriveShare??.48)*100)]:[],compound:[0],wingAngle:[0]}
 }
 export function normalize(spec,data){
   const result=stock(spec)
@@ -98,6 +118,7 @@ export function configure(spec,data){
   const tyreReference=s.pressure??factory[spec.discipline]?.pressure??[2.2,2.2]
   const rally=spec.discipline==='rally',race=spec.discipline==='race'
   const rallyAWD=rally&&spec.drive==='AWD',raceRWD=race&&spec.drive==='RWD'
+  const rubber=compounds[t.compound[0]]
   const ride=t.height.map(h=>(h-100)*0.001)
   const travel=t.height.map((h,a)=>(h-factoryRide[a])*0.001)
   const offset=ride[0]*spec.front+ride[1]*(1-spec.front)
@@ -107,7 +128,8 @@ export function configure(spec,data){
     bumpTravel:s.bumpTravel??(rally?0.101:race?0.045:0.055),
     droopTravel:s.droopTravel??(rally?0.112:race?0.061:0.068),
     downforce:s.downforce??(race?0.31:0),
-    frontDriveShare:s.frontDriveShare??(rallyAWD?0.58:undefined),
+    wingAngle:t.wingAngle[0],...wingAero(t.wingAngle[0]),
+    frontDriveShare:spec.drive==='AWD'?t.frontTorque[0]/100:undefined,
     camber:t.camber.map(k=>-k),damper:t.damper,spring:t.spring.map(k=>k*1000),bar:t.bar.map(k=>k*1000),
     lock:t.lock[0]/100,coast:t.coast[0]/100,
     finalDrive:t.finalDrive[0],ratios:[-3.18,0,...t.ratios],
@@ -117,12 +139,13 @@ export function configure(spec,data){
     tyres:t.pressure.map((p,a)=>{
       const delta=p-tyreReference[a]
       return {pressure:p,rate:(rally?174000:race?231000:208000)*(1+0.29*delta),
-        response:(rally?0.94:race?1.12:1)*(1+0.18*delta),
-        friction:1-(delta<0?0.235:0.115)*delta**2,rolling:1-0.18*delta,
+        response:(rally?0.94:race?1.12:1)*(1+0.18*delta)*rubber.response,
+        friction:1-(delta<0?0.235:0.115)*delta**2,rolling:(1-0.18*delta)*rubber.rolling,
+        wetGrip:rubber.wet,waterGrip:rubber.water,wearRate:rubber.wear,
         // The RWD race cars carry wider rear slicks. Rally tread keeps
         // a larger reserve of lateral grip on the lightly loaded rear axle.
-        asphaltGrip:race?(raceRWD&&a?s.rearSlickGrip??1.24:1.13):rally?0.96:1,
-        gravelGrip:rally?0.77:race?0.57:0.64,
+        asphaltGrip:(race?(raceRWD&&a?s.rearSlickGrip??1.24:1.13):rally?0.96:1)*rubber.asphalt*(a?rubber.rear??1:1),
+        gravelGrip:(rally?0.77:race?0.57:0.64)*rubber.gravel,
         lateralGrip:a?(rallyAWD?1.22:rally?1.2:raceRWD?1.14:1):(rally||raceRWD?0.98:1),
         lateralStiffness:a?(rally?1.22:raceRWD?1.17:1):(rally||raceRWD?0.95:1),
         lateralRelaxation:a&&(rally||raceRWD)?0.82:1}
